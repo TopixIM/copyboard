@@ -113,7 +113,7 @@
                 reset! *preview-data $ []
             , &unit
           :examples $ []
-          :schema $ quote $ Fn (-> Unit) (:features :js-ffi :state) (:async)
+          :schema $ quote $ Fn (-> Unit) (:features :js-ffi :state) (:async) (:open :decode)
         'main! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn main! ()
             println "|Running mode:" $ if config/dev? |dev |release
@@ -170,11 +170,13 @@
               (:err error) (js/console.warn |Clipboard-read-skipped error)
             , &unit
           :examples $ []
-          :schema $ quote $ Fn (-> Unit) (:features :js-ffi :state) (:async)
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state) (:async)
         'reload! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn reload! ()
             if
-              or (non-nil? client-errors) (non-nil? server-errors)
+              or
+                .some? $ nil->option client-errors
+                .some? $ nil->option server-errors
               hud! |error $ str client-errors &newline server-errors
               do (hud! |inactive nil) (remove-watch! *store :changes) (remove-watch! *states :changes) (clear-cache!) (render-app!)
                 add-watch! *store :changes $ fn (store prev) (render-app!)
@@ -260,7 +262,7 @@
                       , 'Number
                   div
                     {} $ :class-name $ str-spaced css/global css/fullscreen css/column
-                    comp-navigation (>> states :nav) user logged-in? count-members $ nil? store
+                    comp-navigation (>> states :nav) user logged-in? count-members false
                     div
                       {} $ :class-name $ str-spaced css/expand css/column
                       if logged-in?
@@ -272,9 +274,7 @@
                             Map Number String
                           _ $ <> $ str router
                         div ({})
-                          if (non-nil? preview-data)
-                            Some $ comp-preview (>> states :preview) preview-data :login
-                            , None
+                          Some $ comp-preview (>> states :preview) preview-data :login
                           comp-login $ >> states :login
                       comp-status-color color
                       if dev?
@@ -366,7 +366,13 @@
                     (:none)
                       {} $ :visible? false
                     (:some raw)
-                      or raw $ {} $ :visible? false
+                      match (nil->option raw)
+                        (:none)
+                          {} $ :visible? false
+                        (:some value)
+                          if (&= value false)
+                            {} $ :visible? false
+                            , value
                   Map Tag Bool
               div
                 {}
@@ -459,7 +465,13 @@
                     (:none)
                       {} $ :content |
                     (:some raw)
-                      or raw $ {} $ :content |
+                      match (nil->option raw)
+                        (:none)
+                          {} $ :content |
+                        (:some value)
+                          if (&= value false)
+                            {} $ :content |
+                            , value
                   Map Tag String
                 content $ .unwrap-or (get state :content) |
                 send! $ fn (e d!)
@@ -493,8 +505,12 @@
                       :features :js-ffi
                     when
                       and
-                        = 13 $ :keycode e
-                        not $ :shift? e
+                        = 13 $ .unwrap-or
+                          js-nullish->option $ :keycode e
+                          , -1
+                        not $ .unwrap-or
+                          js-nullish->option $ :shift? e
+                          , false
                       .!preventDefault $ :event e
                       send! e d!
                     , &unit
@@ -618,7 +634,7 @@
                 remove-plugin $ use-confirm (>> states :remove)
                   {} $ :text "|Sure to remove?"
                 some-img $ if
-                  = :file $ .unwrap-or (get snippet :type) :text
+                  &= :file $ .unwrap-or (get snippet :type) :text
                   match
                     try-decode-map-as
                       .unwrap-or (get snippet :url) |
@@ -847,7 +863,11 @@
                 state $ decode-map-as
                   match (&map:get states :data)
                     (:none) initial-state
-                    (:some raw) (or raw initial-state)
+                    (:some raw)
+                      match (nil->option raw)
+                        (:none) initial-state
+                        (:some value)
+                          if (&= value false) initial-state value
                   Map Tag String
               div
                 {}
@@ -1075,14 +1095,20 @@
                     (:none)
                       {} $ :uploading nil
                     (:some raw)
-                      either raw $ {} $ :uploading nil
+                      match (nil->option raw)
+                        (:none)
+                          {} $ :uploading nil
+                        (:some value)
+                          if (&= value false)
+                            {} $ :uploading nil
+                            , value
                   Map Tag Dynamic
                 progress $ match (get state :uploading)
                   (:none) None
                   (:some raw)
-                    if (number? raw)
-                      Some $ decode-map-as raw 'Number
-                      , None
+                    match (try-decode-map-as raw Number)
+                      (:ok ratio) (Some ratio)
+                      (:err _) None
                 uploading? $ .some? progress
                 up $ .unwrap-or progress 0
               div
@@ -1159,9 +1185,8 @@
           :code $ quote $ defn upload-file! (file user d! mutate!)
             let
                 client $ js-cast upload-client 'app.comp.upload/AxiosClient
-                hash $ js-await $ load-md5 file
-                file-key $ str hash |/ $ decorate-name
-                  either (.-name file) |clipboard.jpg
+                digest $ js-await $ load-md5 file
+                file-key $ str digest |/ $ decorate-name (.-name file)
                 res $ js-await $ .!post client |https://cp.topix.im/token
                   format-cirru-edn $ {}
                     :user $ .unwrap-or (get user :name) |
@@ -1342,7 +1367,7 @@
                 _ $ raise "|Invalid Copyboard server event"
               raise "|Invalid Copyboard server event"
           :examples $ []
-          :schema $ quote $ Fn T (-> ServerEvent) (:generics T)
+          :schema $ quote $ Fn T (-> ServerEvent) (:generics T) (:open :decode)
           :tests $ [] $ %{} 'TestEntry (:name |server-wire-restores-local-events)
             :code $ quote $ do
               assert= (ServerEvent :effect/pong)
@@ -1406,6 +1431,7 @@
           :schema $ quote $ Fn Input
             -> $ Option ServerOp
             :generics Input
+            :open :decode
         'notification $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def notification
             {} (:id nil) (:kind nil) (:text nil)
@@ -1742,6 +1768,7 @@
           :schema $ quote $ Fn (Map Tag V)
             -> $ Option String
             :generics V
+            :open :decode
         'twig-container $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn twig-container (db session reel-length)
             let
@@ -2010,20 +2037,30 @@
             let
                 username $ :username op-data
                 password $ :password op-data
-                maybe-user $ ->
-                  as-users $ .unwrap-or (get db :users) ({})
-                  distinct-values
-                  , &set:to-list $ find
-                    fn (user)
-                      and $ = username $ .unwrap-or (get user :name) |unknown
+                maybe-user $ find
+                  map
+                    map-entries $ as-users $ .unwrap-or (get db :users) ({})
+                    fn (entry) (:value entry)
+                  fn (user)
+                    match
+                      try-decode-map-as
+                        .unwrap-or (get user :name) |unknown
+                        , String
+                      (:ok name) (= username name)
+                      (:err _) false
               update-in db ([] :sessions sid)
                 fn (session?)
                   as-map $ if (.some? maybe-user)
                     if
-                      = (md5 password)
-                        .unwrap-or
-                          get (unwrap-user maybe-user) :password
-                          , |unknown
+                      match
+                        try-decode-map-as
+                          .unwrap-or
+                            get (unwrap-user maybe-user) :password
+                            , |unknown
+                          , String
+                        (:ok digest)
+                          = (md5 password) digest
+                        (:err _) false
                       assoc
                         as-map $ .unwrap-or session? {}
                         , :user-id $ .unwrap-or
@@ -2064,12 +2101,16 @@
                 username $ :username op-data
                 password $ :password op-data
                 maybe-user $ find
-                  ->
-                    as-users $ .unwrap-or (get db :users) ({})
-                    distinct-values
-                    , &set:to-list
+                  map
+                    map-entries $ as-users $ .unwrap-or (get db :users) ({})
+                    fn (entry) (:value entry)
                   fn (user)
-                    = username $ .unwrap-or (get user :name) |unknown
+                    match
+                      try-decode-map-as
+                        .unwrap-or (get user :name) |unknown
+                        , String
+                      (:ok name) (= username name)
+                      (:err _) false
               if (.some? maybe-user)
                 update-in db ([] :sessions sid :messages)
                   fn (messages?)
