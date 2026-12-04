@@ -316,9 +316,9 @@
                   :margin-top 24
               comp-home states preview-data true None
           :examples $ []
-          :schema $ quote $ Fn respo.schema/States
+          :schema $ quote $ Fn T
             List $ Map Tag Dynamic
-            , Tag (-> respo.schema/Element) (:features :io :state)
+            , Tag (-> respo.schema/Element) (:generics T) (:features :io :state)
         'comp-status-color $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-status-color (color)
             div $ {} (:class-name style-status-buble)
@@ -358,6 +358,7 @@
         %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-copied (states value child)
             let
+                states $ decode-map-as states $ Map Dynamic Dynamic
                 cursor $ decode-map-as
                   .unwrap-or (&map:get states :cursor) ([])
                   List respo.schema/CoordKey
@@ -392,7 +393,7 @@
                     <> |Copied
                   , None
           :examples $ []
-          :schema $ quote $ Fn respo.schema/States String respo.schema/Element (-> respo.schema/Component) (:features :js-ffi)
+          :schema $ quote $ Fn T String respo.schema/Element (-> respo.schema/Component) (:generics T) (:features :js-ffi)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns app.comp.copied
           :require
@@ -457,6 +458,7 @@
         'comp-box $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-box (states user)
             let
+                states $ decode-map-as states $ Map Dynamic Dynamic
                 cursor $ decode-map-as
                   .unwrap-or (&map:get states :cursor) ([])
                   List respo.schema/CoordKey
@@ -589,7 +591,7 @@
                         <> |Send
                   .render confirm-plugin
           :examples $ []
-          :schema $ quote $ Fn respo.schema/States (Map Tag Dynamic) (-> respo.schema/Component) (:features :io :js-ffi :state)
+          :schema $ quote $ Fn T (Map Tag Dynamic) (-> respo.schema/Component) (:generics T) (:features :io :js-ffi :state)
         'comp-home $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-home (states snippets show-all? user)
             div (home-props user)
@@ -598,7 +600,11 @@
                 (:some info)
                   Some $ div
                     {} $ :style $ {} (:position :relative)
-                    comp-box (>> states :box) info
+                    comp-box
+                      >>
+                        decode-map-as states $ Map Dynamic Dynamic
+                        , :box
+                      , info
               respo.comp.space/space-y 8
               list->
                 {}
@@ -609,7 +615,11 @@
                       k $ decode-map-as
                         .unwrap-or (get snippet :id) |
                         , 'respo.schema/CoordKey
-                    [] k $ comp-snippet (>> states k) k snippet
+                    [] k $ comp-snippet
+                      >>
+                        decode-map-as states $ Map Dynamic Dynamic
+                        , k
+                      , k snippet
               if (not show-all?)
                 Some $ div
                   {} $ :class-name css/center
@@ -619,15 +629,17 @@
                       , &unit
                 , None
           :examples $ []
-          :schema $ quote $ Fn respo.schema/States
+          :schema $ quote $ Fn T
             List $ Map Tag Dynamic
             , Bool
               Option $ Map Tag Dynamic
               -> respo.schema/Component
+              :generics T
               :features :io :js-ffi :state
         'comp-snippet $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-snippet (states k snippet)
             let
+                states $ decode-map-as states $ Map Dynamic Dynamic
                 content $ decode-map-as
                   .unwrap-or (get snippet :content) |
                   , 'String
@@ -694,7 +706,7 @@
                   comp-i :trash-2 14 $ hsl 0 80 50
                 .render remove-plugin
           :examples $ []
-          :schema $ quote $ Fn respo.schema/States respo.schema/CoordKey (Map Tag Dynamic) (-> respo.schema/Component) (:features :io :js-ffi :state)
+          :schema $ quote $ Fn T respo.schema/CoordKey (Map Tag Dynamic) (-> respo.schema/Component) (:generics T) (:features :io :js-ffi :state)
         'copy-to-clipboard $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn copy-to-clipboard (url) (hint-fn Async)
             let
@@ -857,6 +869,7 @@
         'comp-login $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-login (states)
             let
+                states $ decode-map-as states $ Map Dynamic Dynamic
                 cursor $ decode-map-as
                   .unwrap-or (&map:get states :cursor) ([])
                   List respo.schema/CoordKey
@@ -906,7 +919,7 @@
                         .unwrap-or (get state :password) |
                         , false
           :examples $ []
-          :schema $ quote $ Fn respo.schema/States (-> respo.schema/Component)
+          :schema $ quote $ Fn T (-> respo.schema/Component) (:generics T)
         'initial-state $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def initial-state
             {} (:username |) (:password |)
@@ -966,7 +979,11 @@
                   :style $ {} $ :cursor :pointer
                 <> |Copyboard
                 respo.comp.space/space-x 12
-                comp-file-upload (>> states :upload) user
+                comp-file-upload
+                  >>
+                    decode-map-as states $ Map Dynamic Dynamic
+                    , :upload
+                  , user
               div
                 {}
                   :style $ {} $ :cursor |pointer
@@ -979,7 +996,7 @@
                 respo.comp.space/space-x 8
                 <> $ str count-members
           :examples $ []
-          :schema $ quote $ Fn respo.schema/States (Map Tag Dynamic) Bool Number Bool (-> respo.schema/Component)
+          :schema $ quote $ Fn T (Map Tag Dynamic) Bool Number Bool (-> respo.schema/Component) (:generics T)
         'style-nav $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defstyle style-nav
             {} $ |& $ {} (:justify-content :space-between) (:padding "|0px 16px") (:font-size 16) (:font-family ui/font-fancy)
@@ -1087,6 +1104,7 @@
         'comp-file-upload $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-file-upload (states user)
             let
+                states $ decode-map-as states $ Map Dynamic Dynamic
                 cursor $ decode-map-as
                   .unwrap-or (&map:get states :cursor) ([])
                   List respo.schema/CoordKey
@@ -1163,7 +1181,7 @@
                       , |%
                   , None
           :examples $ []
-          :schema $ quote $ Fn respo.schema/States (Map Tag Dynamic) (-> respo.schema/Component) (:features :js-ffi)
+          :schema $ quote $ Fn T (Map Tag Dynamic) (-> respo.schema/Component) (:generics T) (:features :js-ffi)
         'decorate-name $ %{} 'CodeEntry
           :doc "|`paste` event uses default name `image.png` as the file name, need to overwrite that.\n\nalso spaces in filekey causes problems of inline CSS, need to replace that."
           :code $ quote $ defn decorate-name (img-name)
