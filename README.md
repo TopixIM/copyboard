@@ -6,9 +6,9 @@ Copyboard
 
 ### Script
 
-Requires Calcit and @calcit/procs 0.60.1, Caps 0.1.2, Node.js 24+, and Yarn 4.18.0.
+Requires Calcit and @calcit/procs 0.61.0, Caps 0.1.2, Node.js 24+, and Yarn 4.18.0.
 
-升级部署时，前端与原生服务需要分别通过检查，服务端需准备匹配的 Calcit 和 native 模块。 HTTP 0.4.8、标准库 0.2.65 和 WSS 0.2.51 对应 Calcit 0.60.1。
+升级部署时，前端与原生服务需要分别通过检查，服务端需准备匹配的 Calcit 和 native 模块。 HTTP 0.4.8、标准库 0.2.65 和 WSS 0.2.51 配套 Calcit 0.61.0。
 正式依赖图对齐 Cumulo Reel 0.3.17、WS-EDN 0.3.10 与 Recollect 0.3.18，前后端需配套更新。
 
 WebSocket 继续收发原 Cirru EDN 格式，HTTP 预览和存档沿用原字段及路径。客户端连接使用 WS-EDN 的按事件类型化配置；升级前备份存档。

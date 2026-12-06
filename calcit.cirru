@@ -97,9 +97,9 @@
           :code $ quote $ defn load-preview-data! ()
             try
               let
-                  response $ js-await $ js/fetch (if config/dev? |http://localhost:11030/ |/apis/query)
+                  response $ calcit.js/js-await $ js/fetch (if config/dev? |http://localhost:11030/ |/apis/query)
                   text $ decode-map-as
-                    js-await $ .!text response
+                    calcit.js/js-await $ .!text response
                     , 'String
                   parsed $ parse-cirru-edn text
                   empty-snippets $ []
@@ -118,7 +118,7 @@
           :code $ quote $ defn main! ()
             println "|Running mode:" $ if config/dev? |dev |release
             load-preview-data!
-            if config/dev? $ load-console-formatter!
+            if config/dev? $ calcit.js/load-console-formatter!
             render-app!
             connect!
             add-watch! *store :changes $ fn (store prev) (render-app!)
@@ -164,7 +164,7 @@
         'read-from-clipboard! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn read-from-clipboard! ()
             match
-              js-await $ clipboard-read-text!
+              calcit.js/js-await $ clipboard-read-text!
               (:ok text)
                 respo.controller.client/send-to-component! $ app.schema/ClipboardEvent :clipboard/read text
               (:err error) (js/console.warn |Clipboard-read-skipped error)
@@ -572,7 +572,7 @@
                               :features :js-ffi
                               :async
                             match
-                              js-await $ clipboard-read-text!
+                              calcit.js/js-await $ clipboard-read-text!
                               (:ok text)
                                 d! $ app.schema/LocalOp :states cursor $ assoc state :content text
                               (:err error) (js/console.warn |Clipboard-read-skipped error)
@@ -710,13 +710,13 @@
         'copy-to-clipboard $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn copy-to-clipboard (url) (hint-fn Async)
             let
-                blob $ js-await $ .!blob
-                  js-await $ js/fetch url
+                blob $ calcit.js/js-await $ .!blob
+                  calcit.js/js-await $ js/fetch url
                 object-url $ js/URL.createObjectURL blob
-              js-await $ js/navigator.clipboard.write $ js-array
-                new js/ClipboardItem $ let
+              calcit.js/js-await $ js/navigator.clipboard.write $ calcit.js/js-array
+                calcit.js/new js/ClipboardItem $ let
                     obj $ js-object
-                  aset obj (.-type blob) blob
+                  calcit.js/aset obj (.-type blob) blob
                   , obj
               println "|copied blob"
           :examples $ []
@@ -725,15 +725,15 @@
           :code $ quote $ defn download-image! (url) (hint-fn Async)
             let
                 url $ decode-map-as url 'String
-                blob $ js-await $ .!blob
-                  js-await $ js/fetch url
+                blob $ calcit.js/js-await $ .!blob
+                  calcit.js/js-await $ js/fetch url
                 object-url $ js/URL.createObjectURL blob
                 a-el $ js-cast (js/document.createElement |a) 'app.comp.home/AnchorElement
                 name $ .unwrap-or
                   last $ split url |/
                   , |download
-              set! (.-href a-el) object-url
-              set! (.-download a-el) name
+              calcit.js/set! (.-href a-el) object-url
+              calcit.js/set! (.-download a-el) name
               .set-attribute! a-el |download name
               js/console.log name a-el url
               js/document.body.appendChild a-el
@@ -1158,7 +1158,7 @@
                                   , &unit
                                 js/console.warn "|File too large"
                             , &unit
-                      set! (.-value target) |
+                      calcit.js/set! (.-value target) |
                     , &unit
                 a
                   {} (:class-name css/link)
@@ -1203,9 +1203,9 @@
           :code $ quote $ defn upload-file! (file user d! mutate!)
             let
                 client $ js-cast upload-client 'app.comp.upload/AxiosClient
-                digest $ js-await $ load-md5 file
+                digest $ calcit.js/js-await $ load-md5 file
                 file-key $ str digest |/ $ decorate-name (.-name file)
-                res $ js-await $ .!post client |https://cp.topix.im/token
+                res $ calcit.js/js-await $ .!post client |https://cp.topix.im/token
                   format-cirru-edn $ {}
                     :user $ .unwrap-or (get user :name) |
                     :pass $ .unwrap-or (get user :token) |
@@ -1225,7 +1225,7 @@
                     parse-cirru-edn $ decode-map-as (.-data res) 'String
                     , :url
                   , |
-                ret $ js-await $ .!put client presigned-url file
+                ret $ calcit.js/js-await $ .!put client presigned-url file
                   js-object $ :headers $ js-object
                     |Content-Type $ .!getType (js-cast mime 'app.comp.upload/MimeClient) file-key
               js/console.log "|Upload result:" ret
