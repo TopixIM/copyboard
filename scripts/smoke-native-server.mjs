@@ -91,7 +91,10 @@ async function verifyWebSocketLogin() {
     websocket.addEventListener("message", (event) => {
       const message = String(event.data);
       serverOutput.push(`WebSocket message: ${message}\n`);
-      if (loginSent && message.includes(":logged-in? true") && message.includes(storageMarker)) {
+      const loggedIn =
+        message.includes(":logged-in? true") ||
+        message.includes("[] :update :logged-in? ([] :replace true)");
+      if (loginSent && loggedIn && message.includes(storageMarker)) {
         clearTimeout(timeout);
         websocket.close();
         resolve();
