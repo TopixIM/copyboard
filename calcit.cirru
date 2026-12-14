@@ -1216,7 +1216,7 @@
           :code $ quote $ defn upload-file! (file user d! mutate!)
             let
                 client $ js-cast upload-client 'app.comp.upload/AxiosClient
-                calc-md5 $ js-cast load-md5 $ Fn FileItem (-> JsObject) (:features :js-ffi)
+                calc-md5 $ js-cast load_md5 $ Fn FileItem (-> JsObject) (:features :js-ffi)
                 digest $ calcit.js/js-await $ calc-md5 file
                 file-key $ str digest |/ $ decorate-name (.-name file)
                 res $ calcit.js/js-await $ .!post client |https://cp.topix.im/token
@@ -1279,8 +1279,8 @@
             feather.core :refer $ comp-i
             |mime :default mime
             js-ffi.shared :refer $ date-now-snapshot
-            |../lib/md5.mjs :refer $ load-md5
             |../lib/upload-client.mjs :default upload-client
+            |../lib/md5.mjs :refer $ load_md5
     'app.config $ %{} 'FileEntry
       :defs $ {}
         'SiteConfig $ %{} 'CodeEntry (:doc |)
