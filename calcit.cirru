@@ -6,7 +6,7 @@
     :default $ {} (:description |) (:init-fn 'app.client/main!) (:mode :js) (:reload-fn 'app.client/reload!) (:target :browser)
       :feature-policy $ {}
       :modules $ [] |respo.calcit/ |recollect/ |respo-ui.calcit/ |ws-edn.calcit/ |cumulo-util.calcit/ |respo-message.calcit/ |cumulo-reel.calcit/ |respo-feather.calcit/ |alerts.calcit/ |js-ffi/
-      :type-slots $ {} $ :dispatch-op 'app.schema/ViewDispatch
+      :type-slots $ {} $ :dispatch-op 'app.schema/UiOp
     :server $ {} (:description |) (:init-fn 'app.server/main!) (:mode :native) (:reload-fn 'app.server/reload!) (:target :native)
       :feature-policy $ {}
       :modules $ [] |recollect/ |cumulo-util.calcit/ |cumulo-reel.calcit/ |calcit.std/ |calcit-wss/ |calcit-http/
@@ -18,28 +18,33 @@
           :code $ quote $ defref *preview-data ([])
           :examples $ []
           :schema $ quote $ Ref
-            List $ Map Tag Dynamic
+            List $ Map Tag schema/DataValue
         '*states $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defref *states ({})
           :examples $ []
-          :schema $ quote $ Ref (Map Tag Dynamic)
+          :schema $ quote $ Ref (Map Tag respo.schema/StateValue)
         '*store $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defref *store (app.schema/ViewState :initial)
           :examples $ []
           :schema $ quote $ Ref schema/ViewState
+        '*store-twig $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *store-twig None
+          :examples $ []
+          :schema $ quote $ Ref (Option recollect.edn-diff/TwigVal)
         'connect! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn connect! ()
             let
-                url-obj $ url-parse js/location.href true
+                parse-url $ js-cast url-parse $ Fn String Bool (-> JsObject) (:features :js-ffi)
+                url-obj $ parse-url (contract/expect-string "|location href" js/location.href) true
                 query $ contract/object-field "|connection URL" url-obj |query
                 raw-host $ contract/object-field "|connection query" query |host
                 raw-port $ contract/object-field "|connection query" query |port
-                host $ if (js-present? raw-host) (contract/expect-string "|connection host" raw-host) js/location.hostname
+                host $ if (js-present? raw-host) (contract/expect-string "|connection host" raw-host) (contract/expect-string "|location hostname" js/location.hostname)
                 port $ if (js-present? raw-port) (contract/expect-string "|connection port" raw-port)
                   str $ :port config/site
               let
                   on-open $ fn (event) (simulate-login!) &unit
-                  on-close $ fn (event)
+                  on-close $ fn (event) (reset! *store-twig None)
                     reset! *store $ app.schema/ViewState :offline
                     js/console.error "|Lost connection!"
                     , &unit
@@ -59,7 +64,7 @@
               (app.schema/LocalOp action)
                 match action
                   (:states cursor s)
-                    reset! *states $ decode-map-as (update-states @*states cursor s) (Map Tag Dynamic)
+                    reset! *states $ update-states @*states cursor s
                   (:effect/connect) (connect!)
               (app.schema/RemoteOp action)
                 ws-send! $ schema/remote-op-to-wire action
@@ -68,31 +73,6 @@
             , &unit
           :examples $ []
           :schema $ quote $ Fn schema/UiOp (-> Unit) (:features :io :js-ffi :state)
-        'dispatch-from-view! $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn dispatch-from-view! (raw)
-            if (enum? raw)
-              cond
-                  = (enum-definition raw) (Some app.schema/LocalOp)
-                  dispatch! $ decode-map-as raw 'app.schema/LocalOp
-                (= (enum-definition raw) (Some app.schema/RemoteOp))
-                  dispatch! $ decode-map-as raw 'app.schema/RemoteOp
-                (= (enum-definition raw) (Some app.schema/ServiceOp))
-                  dispatch! $ decode-map-as raw 'app.schema/ServiceOp
-                true $ match raw
-                  (:states cursor s)
-                    dispatch! $ app.schema/LocalOp :states
-                      decode-map-as cursor $ List respo.schema/CoordKey
-                      , s
-                  (:reel/reset)
-                    dispatch! $ app.schema/ServiceOp :reel/reset
-                  (:reel/merge)
-                    dispatch! $ app.schema/ServiceOp :reel/merge
-                  (:effect/persist)
-                    dispatch! $ app.schema/ServiceOp :effect/persist
-                  _ $ raise "|Unknown Copyboard view operation"
-              raise "|Unknown Copyboard view operation"
-          :examples $ []
-          :schema $ quote $ Fn Input (-> Unit) (:generics Input) (:features :io :js-ffi :state) (:open :reflect)
         'load-preview-data! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn load-preview-data! ()
             try
@@ -101,16 +81,19 @@
                   text $ decode-map-as
                     calcit.js/js-await $ .!text response
                     , 'String
-                  parsed $ parse-cirru-edn text
+                  parsed $ match (edn:parse text)
+                    (:ok edn) (schema/edn->tag-map edn)
+                    (:err _) ({})
                   empty-snippets $ []
-                  snippets $ if (map? parsed)
-                    .unwrap-or (get parsed :snippets-list) empty-snippets
-                    []
-                reset! *preview-data $ if (list? snippets)
-                  decode-map-as snippets $ List $ Map Tag Dynamic
-                  []
+                  snippets $ .unwrap-or (get parsed :snippets-list) empty-snippets
+                reset! *preview-data $ match
+                  try-decode-map-as snippets $ List $ Map Tag app.schema/DataValue
+                  (:ok xs) xs
+                  (:err _) ([])
+                , &unit
               fn (error) (js/console.warn |Failed-to-load-preview-data error)
                 reset! *preview-data $ []
+                , &unit
             , &unit
           :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :js-ffi :state) (:async) (:open :decode)
@@ -151,12 +134,17 @@
               (:patch changes)
                 do
                   when config/dev? $ js/console.log |Changes changes
-                  reset! *store $ app.schema/ViewState :ready $ decode-map-as
-                    match @*store
-                      (:ready store) (patch-twig store changes)
-                      (:initial) (patch-twig nil changes)
-                      (:offline) (patch-twig nil changes)
-                    Map Tag Dynamic
+                  let
+                      base $ match @*store-twig
+                        (:some t) t
+                        (:none) (recollect.edn-diff/TwigVal :nil)
+                    match (try-patch-twig-val base changes)
+                      (:ok next-twig)
+                        do
+                          reset! *store-twig $ Some next-twig
+                          reset! *store $ app.schema/ViewState :ready $ schema/twig-val->tag-map next-twig
+                      (:err err)
+                        js/console.error "|Patch failed:" $ twig-patch-error-message err
               (:effect/pong) &unit
             , &unit
           :examples $ []
@@ -166,23 +154,25 @@
             match
               calcit.js/js-await $ clipboard-read-text!
               (:ok text)
-                respo.controller.client/send-to-component! $ app.schema/ClipboardEvent :clipboard/read text
+                respo.controller.client/send-to-component! $ any:box $ app.schema/ClipboardEvent :clipboard/read text
               (:err error) (js/console.warn |Clipboard-read-skipped error)
             , &unit
           :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state) (:async)
         'reload! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn reload! ()
-            if
-              or
-                .some? $ nil->option client-errors
-                .some? $ nil->option server-errors
-              hud! |error $ str client-errors &newline server-errors
-              do (hud! |inactive nil) (remove-watch! *store :changes) (remove-watch! *states :changes) (clear-cache!) (render-app!)
-                add-watch! *store :changes $ fn (store prev) (render-app!)
-                add-watch! *states :changes $ fn (states prev) (render-app!)
-                println "|Code updated."
-                hud! |ok~
+            let
+                show-hud! $ js-cast hud! $ Fn String (JsNullish String) (-> Unit) (:features :js-ffi)
+              if
+                or
+                  .some? $ nil->option client-errors
+                  .some? $ nil->option server-errors
+                show-hud! |error $ str client-errors &newline server-errors
+                do (show-hud! |inactive nil) (remove-watch! *store :changes) (remove-watch! *states :changes) (clear-cache!) (render-app!)
+                  add-watch! *store :changes $ fn (store prev) (render-app!)
+                  add-watch! *states :changes $ fn (states prev) (render-app!)
+                  println "|Code updated."
+                  show-hud! |ok~ nil
             , &unit
           :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
@@ -190,11 +180,10 @@
           :code $ quote $ defn render-app! ()
             render-with! mount-target
               fn () $ comp-container
-                decode-map-as
-                  .unwrap-or (get @*states :states) ({})
-                  Map Tag Dynamic
+                .unwrap-or (get @*states :states)
+                  assert-type ({}) respo.schema/StateValue
                 , @*store @*preview-data
-              , dispatch-from-view!
+              , dispatch!
           :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
         'simulate-login! $ %{} 'CodeEntry (:doc |)
@@ -203,7 +192,10 @@
               storage-get $ decode-map-as (:storage-key config/site) 'String
               (:some raw)
                 do (println "|Found storage.")
-                  dispatch! $ app.schema/RemoteOp :user/log-in $ schema/decode-credentials (parse-cirru-edn raw) false
+                  match (edn:parse raw)
+                    (:ok edn)
+                      dispatch! $ app.schema/RemoteOp :user/log-in $ schema/decode-credentials (schema/edn->data-value edn) false
+                    (:err _) &unit
               (:none) (println "|Found no storage.")
             , &unit
           :examples $ []
@@ -217,7 +209,6 @@
             app.schema :as schema
             app.config :as config
             ws-edn.client :refer $ ws-connect! ws-send!
-            recollect.patch :refer $ patch-twig
             cumulo-util.core :refer $ on-page-touch visibility-heartbeat
             |url-parse :default url-parse
             |bottom-tip :default hud!
@@ -226,6 +217,7 @@
             js-ffi.browser :refer $ query-selector storage-get clipboard-read-text!
             respo.ffi.browser :refer $ narrow-element
             js-ffi.contract :as contract
+            recollect.edn-diff :refer $ try-patch-twig-val twig-patch-error-message
     'app.comp.container $ %{} 'FileEntry
       :defs $ {}
         'comp-container $ %{} 'CodeEntry (:doc |)
@@ -235,13 +227,13 @@
                 let
                     session $ decode-map-as
                       .unwrap-or (get store :session) ({})
-                      Map Tag Dynamic
+                      Map Tag app.schema/DataValue
                     router $ decode-map-as
                       .unwrap-or (get store :router) ({})
-                      Map Tag Dynamic
+                      Map Tag app.schema/DataValue
                     user $ decode-map-as
                       .unwrap-or (get store :user) ({})
-                      Map Tag Dynamic
+                      Map Tag app.schema/DataValue
                     logged-in? $ decode-map-as
                       .unwrap-or (get store :logged-in?) false
                       , 'Bool
@@ -250,7 +242,7 @@
                       , 'Number
                     snippets $ decode-map-as
                       .unwrap-or (get store :snippets) ([])
-                      List $ Map Tag Dynamic
+                      List $ Map Tag app.schema/DataValue
                     show-all? $ decode-map-as
                       .unwrap-or (get store :show-all?) false
                       , 'Bool
@@ -267,15 +259,28 @@
                       {} $ :class-name $ str-spaced css/expand css/column
                       if logged-in?
                         match
-                          .unwrap-or (get router :name) :unknown
-                          :home $ comp-home (>> states :snippets) snippets show-all? $ Some user
-                          :profile $ comp-profile user $ decode-map-as
-                            .unwrap-or (get router :data) ({})
-                            Map Number String
-                          _ $ <> $ str router
-                        div ({})
-                          Some $ comp-preview (>> states :preview) preview-data :login
-                          comp-login $ >> states :login
+                          match
+                            try-decode-map-as
+                              .unwrap-or (get router :name) :unknown
+                              quote Tag
+                            (:ok tag) tag
+                            (:err _) :unknown
+                          :home $ assert-type
+                            comp-home (>> states :snippets) snippets show-all? $ Some user
+                            , respo.schema/ChildNode
+                          :profile $ assert-type
+                            comp-profile user $ decode-map-as
+                              .unwrap-or (get router :data) ({})
+                              Map Number String
+                            , respo.schema/ChildNode
+                          _ $ assert-type
+                            <> $ str router
+                            , respo.schema/ChildNode
+                        assert-type
+                          div ({})
+                            Some $ comp-preview (>> states :preview) preview-data :login
+                            comp-login $ >> states :login
+                          , respo.schema/ChildNode
                       comp-status-color color
                       if dev?
                         Some $ comp-inspect |Store store $ {} (:bottom 40) (:left 0) (:max-width |100%)
@@ -283,11 +288,11 @@
                       comp-messages
                         decode-map-as
                           .unwrap-or (get session :messages) ({})
-                          Map String Dynamic
+                          Map String app.schema/DataValue
                         {}
                         fn (info d!)
-                          hint-fn $ Fn (Map Tag Dynamic)
-                            Fn AnyEnum (-> Unit) (:open :reflect)
+                          hint-fn $ Fn (Map Tag respo-message.schema/MessageField)
+                            Fn app.schema/UiOp $ -> Unit
                             -> Unit
                           d! $ app.schema/RemoteOp :session/remove-message $ decode-map-as
                             .unwrap $ get info :id
@@ -301,8 +306,8 @@
               (:offline)
                 comp-preview (>> states :preview) preview-data :connecting
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) app.schema/ViewState
-            List $ Map Tag Dynamic
+          :schema $ quote $ Fn respo.schema/StateValue app.schema/ViewState
+            List $ Map Tag app.schema/DataValue
             -> respo.schema/Component
             :features :io :state
         'comp-preview $ %{} 'CodeEntry (:doc |)
@@ -316,9 +321,9 @@
                   :margin-top 24
               comp-home states preview-data true None
           :examples $ []
-          :schema $ quote $ Fn T
-            List $ Map Tag Dynamic
-            , Tag (-> respo.schema/Element) (:generics T) (:features :io :state)
+          :schema $ quote $ Fn respo.schema/States
+            List $ Map Tag app.schema/DataValue
+            , Tag (-> respo.schema/Element) (:features :io :state)
         'comp-status-color $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-status-color (color)
             div $ {} (:class-name style-status-buble)
@@ -358,27 +363,30 @@
         %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-copied (states value child)
             let
-                states $ decode-map-as states $ Map Dynamic Dynamic
-                cursor $ decode-map-as
-                  .unwrap-or (&map:get states :cursor) ([])
-                  List respo.schema/CoordKey
-                state $ decode-map-as
-                  match (&map:get states :data)
-                    (:none)
-                      {} $ :visible? false
-                    (:some raw)
-                      match (nil->option raw)
-                        (:none)
-                          {} $ :visible? false
-                        (:some value)
-                          if (&= value false)
-                            {} $ :visible? false
-                            , value
-                  Map Tag Bool
+                cursor $ match (get states :cursor)
+                  (:some c)
+                    decode-map-as c $ List respo.schema/CoordKey
+                  (:none)
+                    assert-type ([]) (List respo.schema/CoordKey)
+                state $ match (get states :data)
+                  (:none)
+                    {} $ :visible? false
+                  (:some raw)
+                    match
+                      try-decode-map-as raw $ Map Tag Bool
+                      (:ok m) m
+                      (:err _)
+                        {} $ :visible? false
+                copy-text! $ js-cast copy! $ Fn String (-> Unit) (:features :js-ffi)
               div
                 {}
                   :style $ merge ui/flex $ {} (:position :relative) (:cursor :pointer) (:max-width |100%)
-                  :on-click $ fn (e d!) (copy! value)
+                  :on-click $ fn (e d!)
+                    hint-fn $ Fn respo.schema/RespoEvent
+                      Fn app.schema/UiOp (-> Unit) (:features :io :state)
+                      -> Unit
+                      :features :io :js-ffi :state
+                    copy-text! value
                     d! $ app.schema/LocalOp :states cursor $ {} (:visible? true)
                     js/setTimeout
                       fn ()
@@ -393,7 +401,7 @@
                     <> |Copied
                   , None
           :examples $ []
-          :schema $ quote $ Fn T String respo.schema/Element (-> respo.schema/Component) (:generics T) (:features :js-ffi)
+          :schema $ quote $ Fn respo.schema/States String respo.schema/Element (-> respo.schema/Component) (:features :js-ffi)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns app.comp.copied
           :require
@@ -450,31 +458,28 @@
           :schema $ quote Trait
         'as-snippets $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn as-snippets (value)
-            decode-map-as value $ List $ Map Tag Dynamic
+            decode-map-as value $ List $ Map Tag app.schema/DataValue
           :examples $ []
           :schema $ quote $ Fn Input
-            -> $ List $ Map Tag Dynamic
+            -> $ List $ Map Tag schema/DataValue
             :generics Input
         'comp-box $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-box (states user)
             let
-                states $ decode-map-as states $ Map Dynamic Dynamic
-                cursor $ decode-map-as
-                  .unwrap-or (&map:get states :cursor) ([])
-                  List respo.schema/CoordKey
-                state $ decode-map-as
-                  match (&map:get states :data)
-                    (:none)
-                      {} $ :content |
-                    (:some raw)
-                      match (nil->option raw)
-                        (:none)
-                          {} $ :content |
-                        (:some value)
-                          if (&= value false)
-                            {} $ :content |
-                            , value
-                  Map Tag String
+                cursor $ match (get states :cursor)
+                  (:some c)
+                    decode-map-as c $ List respo.schema/CoordKey
+                  (:none)
+                    assert-type ([]) (List respo.schema/CoordKey)
+                state $ match (get states :data)
+                  (:none)
+                    {} $ :content |
+                  (:some raw)
+                    match
+                      try-decode-map-as raw $ Map Tag String
+                      (:ok m) m
+                      (:err _)
+                        {} $ :content |
                 content $ .unwrap-or (get state :content) |
                 send! $ fn (e d!)
                   hint-fn $ Fn respo.schema/RespoEvent
@@ -532,11 +537,12 @@
                     , &unit
               []
                 respo.schema/RespoListener :name :clipboard-listener :handler $ fn (event d!)
-                  hint-fn $ Fn AnyEnum
-                    Fn AnyEnum (-> Unit) (:open :reflect) (:features :io :state)
+                  hint-fn $ Fn Any
+                    Fn schema/UiOp (-> Unit) (:features :io :state)
                     -> Unit
-                  match (try-decode-map-as event 'app.schema/ClipboardEvent)
-                    (:ok clipboard)
+                    :features :io :state
+                  match (any:downcast event app.schema/ClipboardEvent)
+                    (:some clipboard)
                       match clipboard $
                         :clipboard/read text
                         when
@@ -544,7 +550,7 @@
                           .show-with-text confirm-plugin d!
                             str "|Clipboard content detected, would you like to fill it into the input box?\n" text
                             fn () $ d! $ app.schema/RemoteOp :snippet/create text
-                    (:err _) &unit
+                    (:none) &unit
                   , &unit
                 div ({}) (textarea props) (respo.comp.space/space-y 8)
                   div
@@ -591,20 +597,53 @@
                         <> |Send
                   .render confirm-plugin
           :examples $ []
-          :schema $ quote $ Fn T (Map Tag Dynamic) (-> respo.schema/Component) (:generics T) (:features :io :js-ffi :state)
+          :schema $ quote $ Fn respo.schema/States (Map Tag schema/DataValue) (-> respo.schema/Component) (:features :io :js-ffi :state)
         'comp-home $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-home (states snippets show-all? user)
-            div (home-props user)
+            div
+              {}
+                :class-name $ str-spaced css/column css/expand
+                :style $ {} (:padding "|12px 16px 240px 16px") (:overflow :auto)
+                  :background-color $ hsl 0 0 97
+                :on-dragover $ fn (e d!)
+                  hint-fn $ Fn respo.schema/RespoEvent
+                    Fn schema/RemoteOp $ -> Unit
+                    -> Unit
+                    :features :js-ffi
+                  let
+                      event $ js-cast (:event e) 'app.comp.home/DragEventHost
+                    .prevent-default! event
+                  , &unit
+                :on-drop $ fn (e d!)
+                  hint-fn $ Fn respo.schema/RespoEvent
+                    Fn schema/RemoteOp $ -> Unit
+                    -> Unit
+                    :features :js-ffi
+                  let
+                      event $ js-cast (:event e) 'app.comp.home/DragEventHost
+                      data-transfer $ .-data-transfer event
+                      items $ .-items data-transfer
+                    .prevent-default! event
+                    each
+                      range $ .-length items
+                      fn (idx)
+                        let
+                            item? $ .item items idx
+                          when (js-present? item?)
+                            let
+                                file? $ .get-as-file item?
+                              when (js-present? file?)
+                                match user
+                                  (:none) &unit
+                                  (:some info)
+                                    upload-file! file? info d! $ fn (_e) &unit
+                  , &unit
               match user
                 (:none) None
                 (:some info)
                   Some $ div
                     {} $ :style $ {} (:position :relative)
-                    comp-box
-                      >>
-                        decode-map-as states $ Map Dynamic Dynamic
-                        , :box
-                      , info
+                    comp-box (>> states :box) info
               respo.comp.space/space-y 8
               list->
                 {}
@@ -615,38 +654,41 @@
                       k $ decode-map-as
                         .unwrap-or (get snippet :id) |
                         , 'respo.schema/CoordKey
-                    [] k $ comp-snippet
-                      >>
-                        decode-map-as states $ Map Dynamic Dynamic
-                        , k
-                      , k snippet
+                    [] k $ comp-snippet (>> states k) k snippet
               if (not show-all?)
                 Some $ div
                   {} $ :class-name css/center
                   span $ {} (:class-name style-all-tag) (:inner-text "|Show all")
                     :on-click $ fn (e d!)
+                      hint-fn $ Fn respo.schema/RespoEvent
+                        Fn schema/UiOp (-> Unit) (:features :io :state)
+                        -> Unit
+                        :features :io :state
                       d! $ app.schema/RemoteOp :session/show-all
                       , &unit
                 , None
           :examples $ []
-          :schema $ quote $ Fn T
-            List $ Map Tag Dynamic
+          :schema $ quote $ Fn respo.schema/States
+            List $ Map Tag schema/DataValue
             , Bool
-              Option $ Map Tag Dynamic
+              Option $ Map Tag schema/DataValue
               -> respo.schema/Component
-              :generics T
               :features :io :js-ffi :state
         'comp-snippet $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-snippet (states k snippet)
             let
-                states $ decode-map-as states $ Map Dynamic Dynamic
                 content $ decode-map-as
                   .unwrap-or (get snippet :content) |
                   , 'String
                 remove-plugin $ use-confirm (>> states :remove)
                   {} $ :text "|Sure to remove?"
                 some-img $ if
-                  &= :file $ .unwrap-or (get snippet :type) :text
+                  match
+                    try-decode-map-as
+                      .unwrap-or (get snippet :type) :text
+                      , 'Tag
+                    (:ok t) (= t :file)
+                    (:err _) false
                   match
                     try-decode-map-as
                       .unwrap-or (get snippet :url) |
@@ -696,8 +738,9 @@
                     :class-name $ str-spaced css/center style-link-mark style-remove
                     :on-click $ fn (e d!)
                       hint-fn $ Fn respo.schema/RespoEvent
-                        Fn AnyEnum (-> Unit) (:open :reflect)
+                        Fn schema/UiOp (-> Unit) (:features :io :state)
                         -> Unit
+                        :features :io :state
                       .show remove-plugin d! $ fn () $ d!
                         app.schema/RemoteOp :snippet/remove-one $ decode-map-as
                           .unwrap-or (get snippet :id) |
@@ -706,7 +749,7 @@
                   comp-i :trash-2 14 $ hsl 0 80 50
                 .render remove-plugin
           :examples $ []
-          :schema $ quote $ Fn T respo.schema/CoordKey (Map Tag Dynamic) (-> respo.schema/Component) (:generics T) (:features :io :js-ffi :state)
+          :schema $ quote $ Fn respo.schema/States respo.schema/CoordKey (Map Tag schema/DataValue) (-> respo.schema/Component) (:features :io :js-ffi :state)
         'copy-to-clipboard $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn copy-to-clipboard (url) (hint-fn Async)
             let
@@ -742,50 +785,6 @@
             , &unit
           :examples $ []
           :schema $ quote $ Fn String (-> Unit) (:features :js-ffi) (:async)
-        'home-props $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn home-props (user)
-            {}
-              :class-name $ str-spaced css/column css/expand
-              :style $ {} (:padding "|12px 16px 240px 16px") (:overflow :auto)
-                :background-color $ hsl 0 0 97
-              :on-dragover $ fn (e d!)
-                hint-fn $ Fn respo.schema/RespoEvent
-                  Fn schema/RemoteOp $ -> Unit
-                  -> Unit
-                  :features :js-ffi
-                let
-                    event $ js-cast (:event e) 'app.comp.home/DragEventHost
-                  .prevent-default! event
-                , &unit
-              :on-drop $ fn (e d!)
-                hint-fn $ Fn respo.schema/RespoEvent
-                  Fn schema/RemoteOp $ -> Unit
-                  -> Unit
-                  :features :js-ffi
-                let
-                    event $ js-cast (:event e) 'app.comp.home/DragEventHost
-                    data-transfer $ .-data-transfer event
-                    items $ .-items data-transfer
-                  .prevent-default! event
-                  each
-                    range $ .-length items
-                    fn (idx)
-                      let
-                          item? $ .item items idx
-                        when (js-present? item?)
-                          let
-                              file? $ .get-as-file item?
-                            when (js-present? file?)
-                              match user
-                                (:none) &unit
-                                (:some info)
-                                  upload-file! file? info d! $ fn (_e) &unit
-                , &unit
-          :examples $ []
-          :schema $ quote $ Fn
-            Option $ Map Tag Dynamic
-            -> $ Map Tag Dynamic
-            :features :js-ffi
         'img-url? $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn img-url? (url)
             or (ends-with? url |.png) (ends-with? url |.jpg) (ends-with? url |.jpeg) (ends-with? url |.webp)
@@ -869,19 +868,18 @@
         'comp-login $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-login (states)
             let
-                states $ decode-map-as states $ Map Dynamic Dynamic
-                cursor $ decode-map-as
-                  .unwrap-or (&map:get states :cursor) ([])
-                  List respo.schema/CoordKey
-                state $ decode-map-as
-                  match (&map:get states :data)
-                    (:none) initial-state
-                    (:some raw)
-                      match (nil->option raw)
-                        (:none) initial-state
-                        (:some value)
-                          if (&= value false) initial-state value
-                  Map Tag String
+                cursor $ match (get states :cursor)
+                  (:some c)
+                    decode-map-as c $ List respo.schema/CoordKey
+                  (:none)
+                    assert-type ([]) (List respo.schema/CoordKey)
+                state $ match (get states :data)
+                  (:none) initial-state
+                  (:some raw)
+                    match
+                      try-decode-map-as raw $ Map Tag String
+                      (:ok m) m
+                      (:err _) initial-state
               div
                 {}
                   :class-name $ str-spaced css/flex css/center
@@ -894,6 +892,10 @@
                         :value $ .unwrap-or (get state :username) |
                         :class-name css/input
                         :on-input $ fn (e d!)
+                          hint-fn $ Fn respo.schema/RespoEvent
+                            Fn schema/UiOp (-> Unit) (:features :io :state)
+                            -> Unit
+                            :features :io :js-ffi :state
                           d! $ app.schema/LocalOp :states cursor $ assoc state :username (respo.core/event-value e)
                           , &unit
                     respo.comp.space/space-y 8
@@ -902,6 +904,10 @@
                         :value $ .unwrap-or (get state :password) |
                         :class-name css/input
                         :on-input $ fn (e d!)
+                          hint-fn $ Fn respo.schema/RespoEvent
+                            Fn schema/UiOp (-> Unit) (:features :io :state)
+                            -> Unit
+                            :features :io :js-ffi :state
                           d! $ app.schema/LocalOp :states cursor $ assoc state :password (respo.core/event-value e)
                           , &unit
                   respo.comp.space/space-y 8
@@ -919,7 +925,7 @@
                         .unwrap-or (get state :password) |
                         , false
           :examples $ []
-          :schema $ quote $ Fn T (-> respo.schema/Component) (:generics T)
+          :schema $ quote $ Fn respo.schema/States (-> respo.schema/Component)
         'initial-state $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def initial-state
             {} (:username |) (:password |)
@@ -972,31 +978,35 @@
               div
                 {} (:class-name css/row-middle)
                   :on-click $ fn (e d!)
+                    hint-fn $ Fn respo.schema/RespoEvent
+                      Fn app.schema/UiOp (-> Unit) (:features :io :state)
+                      -> Unit
+                      :features :io :state
                     d! $ app.schema/RemoteOp :router/change $ decode-map-as
                       {} $ :name :home
-                      Map Tag Dynamic
+                      Map Tag app.schema/DataValue
                     , &unit
                   :style $ {} $ :cursor :pointer
                 <> |Copyboard
                 respo.comp.space/space-x 12
-                comp-file-upload
-                  >>
-                    decode-map-as states $ Map Dynamic Dynamic
-                    , :upload
-                  , user
+                comp-file-upload (>> states :upload) user
               div
                 {}
                   :style $ {} $ :cursor |pointer
                   :on-click $ fn (e d!)
+                    hint-fn $ Fn respo.schema/RespoEvent
+                      Fn app.schema/UiOp (-> Unit) (:features :io :state)
+                      -> Unit
+                      :features :io :state
                     d! $ app.schema/RemoteOp :router/change $ decode-map-as
                       {} $ :name :profile
-                      Map Tag Dynamic
+                      Map Tag app.schema/DataValue
                     , &unit
                 <> $ if logged-in? |Me |Guest
                 respo.comp.space/space-x 8
                 <> $ str count-members
           :examples $ []
-          :schema $ quote $ Fn T (Map Tag Dynamic) Bool Number Bool (-> respo.schema/Component) (:generics T)
+          :schema $ quote $ Fn respo.schema/States (Map Tag app.schema/DataValue) Bool Number Bool (-> respo.schema/Component)
         'style-nav $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defstyle style-nav
             {} $ |& $ {} (:justify-content :space-between) (:padding "|0px 16px") (:font-size 16) (:font-family ui/font-fancy)
@@ -1025,7 +1035,12 @@
                 {} $ :padding 16
               div
                 {} $ :style $ {} (:font-family ui/font-fancy) (:font-size 32) (:font-weight 100)
-                <> $ str "|Hello! " $ .unwrap-or (get user :name) |
+                <> $ str "|Hello! " $ match
+                  try-decode-map-as
+                    .unwrap-or (get user :name) |
+                    quote String
+                  (:ok n) n
+                  (:err _) |
               respo.comp.space/space-y 16
               div
                 {} $ :style ui/row
@@ -1049,12 +1064,16 @@
                       :color :white
                       :padding "|0 8px"
                     :on-click $ fn (e dispatch!)
+                      hint-fn $ Fn respo.schema/RespoEvent
+                        Fn app.schema/UiOp (-> Unit) (:features :io :state)
+                        -> Unit
+                        :features :io :js-ffi :state
                       dispatch! $ app.schema/RemoteOp :user/log-out
                       storage-remove! $ decode-map-as (:storage-key config/site) 'String
                       , &unit
                   <> "|Log out"
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (Map Number String) (-> respo.schema/Component) (:features :js-ffi)
+          :schema $ quote $ Fn (Map Tag app.schema/DataValue) (Map Number String) (-> respo.schema/Component) (:features :js-ffi)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns app.comp.profile
           :require
@@ -1101,31 +1120,27 @@
           :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object)
           :schema $ quote Trait
+        'UploadProgressEvent $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait UploadProgressEvent (:loaded Number)
+            :total $ JsNullish Number
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object)
+          :schema $ quote Trait
         'comp-file-upload $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-file-upload (states user)
             let
-                states $ decode-map-as states $ Map Dynamic Dynamic
-                cursor $ decode-map-as
-                  .unwrap-or (&map:get states :cursor) ([])
-                  List respo.schema/CoordKey
-                state $ decode-map-as
-                  match (&map:get states :data)
-                    (:none)
-                      {} $ :uploading nil
-                    (:some raw)
-                      match (nil->option raw)
-                        (:none)
-                          {} $ :uploading nil
-                        (:some value)
-                          if (&= value false)
-                            {} $ :uploading nil
-                            , value
-                  Map Tag Dynamic
-                progress $ match (get state :uploading)
+                cursor $ match (get states :cursor)
+                  (:some c)
+                    decode-map-as c $ List respo.schema/CoordKey
+                  (:none)
+                    assert-type ([]) (List respo.schema/CoordKey)
+                progress $ match (get states :data)
                   (:none) None
                   (:some raw)
-                    match (try-decode-map-as raw Number)
-                      (:ok ratio) (Some ratio)
+                    match
+                      try-decode-map-as raw $ Map Tag $ Option Number
+                      (:ok m)
+                        .unwrap-or (get m :uploading) None
                       (:err _) None
                 uploading? $ .some? progress
                 up $ .unwrap-or progress 0
@@ -1150,11 +1165,9 @@
                               if
                                 < (.-size file) 100000000
                                 upload-file! file user d! $ fn (next)
-                                  d! $ app.schema/LocalOp :states cursor $ match next
-                                    (:none)
-                                      {} $ :uploading nil
-                                    (:some ratio)
-                                      {} $ :uploading ratio
+                                  d! $ app.schema/LocalOp :states cursor $ assert-type
+                                    {} $ :uploading next
+                                    , respo.schema/StateValue
                                   , &unit
                                 js/console.warn "|File too large"
                             , &unit
@@ -1181,7 +1194,7 @@
                       , |%
                   , None
           :examples $ []
-          :schema $ quote $ Fn T (Map Tag Dynamic) (-> respo.schema/Component) (:generics T) (:features :js-ffi)
+          :schema $ quote $ Fn respo.schema/States (Map Tag schema/DataValue) (-> respo.schema/Component) (:features :js-ffi)
         'decorate-name $ %{} 'CodeEntry
           :doc "|`paste` event uses default name `image.png` as the file name, need to overwrite that.\n\nalso spaces in filekey causes problems of inline CSS, need to replace that."
           :code $ quote $ defn decorate-name (img-name)
@@ -1203,7 +1216,8 @@
           :code $ quote $ defn upload-file! (file user d! mutate!)
             let
                 client $ js-cast upload-client 'app.comp.upload/AxiosClient
-                digest $ calcit.js/js-await $ load-md5 file
+                calc-md5 $ js-cast load_md5 $ Fn FileItem (-> JsObject) (:features :js-ffi)
+                digest $ calcit.js/js-await $ calc-md5 file
                 file-key $ str digest |/ $ decorate-name (.-name file)
                 res $ calcit.js/js-await $ .!post client |https://cp.topix.im/token
                   format-cirru-edn $ {}
@@ -1211,8 +1225,9 @@
                     :pass $ .unwrap-or (get user :token) |
                     :file-key file-key
                   js-object $ :onUploadProgress $ fn (event)
+                    hint-fn $ Fn UploadProgressEvent (-> Unit) (:features :js-ffi)
                     let
-                        loaded $ decode-map-as (.-loaded event) 'Number
+                        loaded $ .-loaded event
                         raw-total $ .-total event
                       when (js-present? raw-total)
                         let
@@ -1220,11 +1235,18 @@
                           when (> total 0)
                             mutate! $ Some $ / loaded total
                     , &unit
-                presigned-url $ .unwrap-or
-                  get
-                    parse-cirru-edn $ decode-map-as (.-data res) 'String
-                    , :url
-                  , |
+                presigned-url $ match
+                  edn:parse $ decode-map-as (.-data res) 'String
+                  (:ok edn)
+                    match
+                      try-decode-map-as
+                        .unwrap-or
+                          get (schema/edn->tag-map edn) :url
+                          , |
+                        , 'String
+                      (:ok url) url
+                      (:err _) |
+                  (:err _) |
                 ret $ calcit.js/js-await $ .!put client presigned-url file
                   js-object $ :headers $ js-object
                     |Content-Type $ .!getType (js-cast mime 'app.comp.upload/MimeClient) file-key
@@ -1235,7 +1257,7 @@
               mutate! None
             , &unit
           :examples $ []
-          :schema $ quote $ Fn FileItem (Map Tag Dynamic)
+          :schema $ quote $ Fn FileItem (Map Tag schema/DataValue)
             Fn schema/RemoteOp $ -> Unit
             Fn (Option Number) (-> Unit) (:features :js-ffi)
             -> Unit
@@ -1257,8 +1279,8 @@
             feather.core :refer $ comp-i
             |mime :default mime
             js-ffi.shared :refer $ date-now-snapshot
-            |../lib/md5.mjs :refer $ load-md5
             |../lib/upload-client.mjs :default upload-client
+            |../lib/md5.mjs :refer $ load_md5
     'app.config $ %{} 'FileEntry
       :defs $ {}
         'SiteConfig $ %{} 'CodeEntry (:doc |)
@@ -1298,9 +1320,13 @@
           :code $ quote $ defstruct Credentials (:username String) (:password String)
           :examples $ []
           :schema $ quote StructDef
+        'DataValue $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defunion DataValue Bool Number String Tag (Option app.schema/DataValue) (List app.schema/DataValue) (Map app.schema/DataValue app.schema/DataValue)
+          :examples $ []
+          :schema $ quote UnionDef
         'LocalOp $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defenum LocalOp
-            :states (List respo.schema/CoordKey) Dynamic
+            :states (List respo.schema/CoordKey) respo.schema/StateValue
             :effect/connect
           :examples $ []
           :schema $ quote EnumDef
@@ -1310,7 +1336,7 @@
           :schema $ quote UnionDef
         'RemoteOp $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defenum RemoteOp (:user/log-in app.schema/Credentials) (:user/sign-up app.schema/Credentials) (:user/log-out) (:session/remove-message String)
-            :router/change $ Map Tag Dynamic
+            :router/change $ Map Tag app.schema/DataValue
             :snippet/create String
             :snippet/create-file String Tag
             :snippet/remove-one String
@@ -1319,7 +1345,7 @@
           :schema $ quote EnumDef
         'ServerEvent $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defenum ServerEvent (:effect/pong)
-            :patch $ List recollect.schema/change-op
+            :patch $ List recollect.edn-diff/TwigChange
           :examples $ []
           :schema $ quote EnumDef
         'ServerOp $ %{} 'CodeEntry (:doc |)
@@ -1334,14 +1360,9 @@
           :code $ quote $ defunion UiOp app.schema/LocalOp app.schema/RemoteOp app.schema/ServiceOp
           :examples $ []
           :schema $ quote UnionDef
-        'ViewDispatch $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ def ViewDispatch
-            :: :states ([]) nil
-          :examples $ []
-          :schema $ quote AnyEnum
         'ViewState $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defenum ViewState (:initial) (:offline)
-            :ready $ Map Tag Dynamic
+            :ready $ Map Tag app.schema/DataValue
           :examples $ []
           :schema $ quote EnumDef
         'box-name $ %{} 'CodeEntry (:doc |)
@@ -1353,6 +1374,39 @@
             {} (:storage-key |workflow-storage) (:port 11006)
           :examples $ []
           :schema $ quote $ Map Tag ConfigValue
+        'data-value->twig-key $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn data-value->twig-key (k)
+            match k
+              (Tag t)
+                recollect.edn-diff/TwigKey :tag $ to-string t
+              (String s) (recollect.edn-diff/TwigKey :string s)
+              (Number n) (recollect.edn-diff/TwigKey :number n)
+              _ $ recollect.edn-diff/TwigKey :string $ format-cirru-edn k
+          :examples $ []
+          :schema $ quote $ Fn DataValue (-> recollect.edn-diff/TwigKey)
+        'data-value->twig-val $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn data-value->twig-val (v)
+            match v
+              (Bool b) (recollect.edn-diff/TwigVal :bool b)
+              (Number n) (recollect.edn-diff/TwigVal :number n)
+              (String s) (recollect.edn-diff/TwigVal :string s)
+              (Tag t)
+                recollect.edn-diff/TwigVal :tag $ to-string t
+              (Option opt)
+                match opt
+                  (:none) (recollect.edn-diff/TwigVal :nil)
+                  (:some inner) (data-value->twig-val inner)
+              (List items)
+                recollect.edn-diff/TwigVal :list $ map items data-value->twig-val
+              (Map m)
+                recollect.edn-diff/TwigVal :map $ map (.to-list m)
+                  fn (pair)
+                    hint-fn $ Fn (Tuple DataValue DataValue) (-> recollect.edn-diff/TwigEntry)
+                    recollect.edn-diff/TwigEntry :key
+                      data-value->twig-key $ nth pair 0
+                      , :val $ data-value->twig-val $ nth pair 1
+          :examples $ []
+          :schema $ quote $ Fn DataValue (-> recollect.edn-diff/TwigVal)
         'database $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def database
             {}
@@ -1361,7 +1415,7 @@
               :count 0
               :snippets $ []
           :examples $ []
-          :schema $ quote $ Map Tag Dynamic
+          :schema $ quote $ Map Tag DataValue
         'decode-credentials $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-credentials (raw signup?)
             let
@@ -1377,26 +1431,46 @@
           :schema $ quote $ Fn Input Bool (-> Credentials) (:generics Input)
         'decode-server-event $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-server-event (raw)
-            if (enum? raw)
-              match raw
-                (:patch changes)
-                  ServerEvent :patch $ recollect.schema/decode-changes changes
-                (:effect/pong) (ServerEvent :effect/pong)
-                _ $ raise "|Invalid Copyboard server event"
-              raise "|Invalid Copyboard server event"
+            match raw
+              (:list items)
+                if
+                  = 1 $ .len items
+                  match
+                    .unwrap $ .get items 0
+                    (:tag kind)
+                      if (= kind |effect/pong) (ServerEvent :effect/pong) (raise "|Invalid Copyboard server event")
+                    _ $ raise "|Invalid Copyboard server event"
+                  if
+                    = 2 $ .len items
+                    match
+                      .unwrap $ .get items 0
+                      (:tag kind)
+                        if (= kind |patch)
+                          match
+                            .unwrap $ .get items 1
+                            (:list raw-changes)
+                              match (recollect.edn-diff/edn->twig-changes raw-changes)
+                                (:ok changes) (ServerEvent :patch changes)
+                                (:err detail)
+                                  raise $ str "|Invalid Copyboard patch: " detail
+                            _ $ raise "|Invalid Copyboard server event"
+                          raise "|Invalid Copyboard server event"
+                      _ $ raise "|Invalid Copyboard server event"
+                    raise "|Invalid Copyboard server event"
+              _ $ raise "|Invalid Copyboard server event"
           :examples $ []
-          :schema $ quote $ Fn T (-> ServerEvent) (:generics T) (:open :decode)
+          :schema $ quote $ Fn EdnValue (-> ServerEvent)
           :tests $ [] $ %{} 'TestEntry (:name |server-wire-restores-local-events)
             :code $ quote $ do
               assert= (ServerEvent :effect/pong)
-                decode-server-event $ parse-cirru-edn $ format-cirru-edn (:: :effect/pong)
+                decode-server-event $ .unwrap $ edn:parse "|[] :effect/pong"
               let
-                  changes $ [] $ :: :replace
-                    {} $ :logged-in? false
-                  wire $ parse-cirru-edn $ format-cirru-edn (:: :patch changes)
+                  expected $ recollect.edn-diff/TwigChange :replace $ recollect.edn-diff/TwigVal :map
+                    [] $ recollect.edn-diff/TwigEntry :key (recollect.edn-diff/TwigKey :tag |logged-in?) :val $ recollect.edn-diff/TwigVal :bool false
+                  wire $ .unwrap $ edn:parse
+                    recollect.edn-diff/format-patch-frame $ [] expected
                 assert=
-                  ServerEvent :patch $ [] $ recollect.schema/change-op :replace
-                    {} $ :logged-in? false
+                  ServerEvent :patch $ [] expected
                   decode-server-event wire
         'decode-server-op $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-server-op (raw)
@@ -1420,7 +1494,7 @@
                       (:none) None
                     , None
                 (:router/change op-data)
-                  Some $ app.schema/RemoteOp :router/change $ decode-map-as op-data (Map Tag Dynamic)
+                  Some $ app.schema/RemoteOp :router/change $ decode-map-as op-data (Map Tag app.schema/DataValue)
                 (:snippet/create op-data)
                   Some $ app.schema/RemoteOp :snippet/create $ decode-map-as op-data 'String
                 (:snippet/create-file url kind)
@@ -1450,11 +1524,171 @@
             -> $ Option ServerOp
             :generics Input
             :open :decode
+        'edn->data-value $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn edn->data-value (v)
+            match v
+              (:nil) None
+              (:bool b) b
+              (:number n) n
+              (:string s) s
+              (:tag t) (to-tag t)
+              (:symbol s) s
+              (:list items) (map items edn->data-value)
+              (:set items)
+                map (.to-list items) edn->data-value
+              (:map entries)
+                let
+                    init $ assert-type ({}) (Map DataValue DataValue)
+                  foldl (.to-list entries) init $ fn (acc pair)
+                    hint-fn $ Fn (Map DataValue DataValue) (Tuple EdnValue EdnValue)
+                      -> $ Map DataValue DataValue
+                    assoc acc
+                      edn->data-value $ nth pair 0
+                      edn->data-value $ nth pair 1
+          :examples $ []
+          :schema $ quote $ Fn EdnValue (-> DataValue)
+        'edn->tag-map $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn edn->tag-map (v)
+            match v
+              (:map entries)
+                let
+                    init $ assert-type ({}) (Map Tag DataValue)
+                  foldl (.to-list entries) init $ fn (acc pair)
+                    hint-fn $ Fn (Map Tag DataValue) (Tuple EdnValue EdnValue)
+                      -> $ Map Tag DataValue
+                    match (nth pair 0)
+                      (:tag t)
+                        assoc acc (to-tag t)
+                          edn->data-value $ nth pair 1
+                      _ acc
+              _ $ assert-type ({}) (Map Tag DataValue)
+          :examples $ []
+          :schema $ quote $ Fn EdnValue
+            -> $ Map Tag DataValue
         'notification $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def notification
             {} (:id nil) (:kind nil) (:text nil)
           :examples $ []
           :schema $ quote $ Map Tag Nil
+        'parse-server-op $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn parse-server-op (raw)
+            let
+                trimmed $ trim raw
+                normalized $ cond
+                    starts-with? trimmed "|:: "
+                    str "|[] " $ .slice trimmed 3
+                  (starts-with? trimmed "|[] ") trimmed
+                  true |
+              if (empty? normalized) None $ match (edn:parse normalized)
+                (:err _) None
+                (:ok value)
+                  match value
+                    (:list items)
+                      if (empty? items) None $ let
+                          head $ .unwrap $ .get items 0
+                          len $ .len items
+                          op-name $ match head
+                            (:symbol s) (Some s)
+                            (:tag s) (Some s)
+                            _ None
+                        match op-name
+                          (:none) None
+                          (:some name)
+                            case name
+                              |user/log-in $ if (= 2 len)
+                                match
+                                  .unwrap $ .get items 1
+                                  (:list creds)
+                                    if
+                                      = 2 $ .len creds
+                                      match
+                                        .unwrap $ .get creds 0
+                                        (:string u)
+                                          match
+                                            .unwrap $ .get creds 1
+                                            (:string p)
+                                              Some $ app.schema/RemoteOp :user/log-in $ Credentials :username u :password p
+                                            _ None
+                                        _ None
+                                      , None
+                                  _ None
+                                , None
+                              |user/sign-up $ if (= 2 len)
+                                match
+                                  .unwrap $ .get items 1
+                                  (:list creds)
+                                    if
+                                      = 2 $ .len creds
+                                      match
+                                        .unwrap $ .get creds 0
+                                        (:string u)
+                                          match
+                                            .unwrap $ .get creds 1
+                                            (:string p)
+                                              Some $ app.schema/RemoteOp :user/sign-up $ Credentials :username u :password p
+                                            _ None
+                                        _ None
+                                      , None
+                                  _ None
+                                , None
+                              |user/log-out $ Some $ app.schema/RemoteOp :user/log-out
+                              |session/remove-message $ if (= 2 len)
+                                match
+                                  .unwrap $ .get items 1
+                                  (:map m)
+                                    match
+                                      get m $ EdnValue :tag |id
+                                      (:some v)
+                                        match v
+                                          (:string id)
+                                            Some $ app.schema/RemoteOp :session/remove-message id
+                                          _ None
+                                      (:none) None
+                                  (:string id)
+                                    Some $ app.schema/RemoteOp :session/remove-message id
+                                  _ None
+                                , None
+                              |router/change $ if (= 2 len)
+                                Some $ app.schema/RemoteOp :router/change $ edn->tag-map
+                                  .unwrap $ .get items 1
+                                , None
+                              |snippet/create $ if (= 2 len)
+                                match
+                                  .unwrap $ .get items 1
+                                  (:string s)
+                                    Some $ app.schema/RemoteOp :snippet/create s
+                                  _ None
+                                , None
+                              |snippet/create-file $ if (= 3 len)
+                                match
+                                  .unwrap $ .get items 1
+                                  (:string url)
+                                    match
+                                      .unwrap $ .get items 2
+                                      (:tag kind)
+                                        Some $ app.schema/RemoteOp :snippet/create-file url $ to-tag kind
+                                      _ None
+                                  _ None
+                                , None
+                              |snippet/remove-one $ if (= 2 len)
+                                match
+                                  .unwrap $ .get items 1
+                                  (:string id)
+                                    Some $ app.schema/RemoteOp :snippet/remove-one id
+                                  _ None
+                                , None
+                              |session/show-all $ Some $ app.schema/RemoteOp :session/show-all
+                              |effect/persist $ Some $ app.schema/ServiceOp :effect/persist
+                              |effect/ping $ Some $ app.schema/ServiceOp :effect/ping
+                              |reel/reset $ Some $ app.schema/ServiceOp :reel/reset
+                              |reel/merge $ Some $ app.schema/ServiceOp :reel/merge
+                              |session/connect $ Some $ app.schema/ConnectionOp :session/connect
+                              |session/disconnect $ Some $ app.schema/ConnectionOp :session/disconnect
+                              name None
+                    _ None
+          :examples $ []
+          :schema $ quote $ Fn String
+            -> $ Option ServerOp
         'remote-op-to-wire $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn remote-op-to-wire (op)
             match op
@@ -1474,11 +1708,11 @@
           :schema $ quote $ Fn RemoteOp (-> AnyEnum) (:open :reflect)
         'router $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def router
-            {} (:name nil) (:title nil)
+            {} (:name None) (:title None)
               :data $ {}
-              :router nil
+              :router None
           :examples $ []
-          :schema $ quote $ Map Tag Dynamic
+          :schema $ quote $ Map Tag DataValue
         'service-op-to-wire $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn service-op-to-wire (op)
             match op
@@ -1490,17 +1724,75 @@
           :schema $ quote $ Fn ServiceOp (-> AnyEnum) (:open :reflect)
         'session $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def session
-            {} (:user-id nil) (:id nil) (:nickname nil)
-              :router $ {} (:name :home) (:data nil) (:router nil)
+            {} (:user-id None) (:id None) (:nickname None)
+              :router $ {} (:name :home) (:data None) (:router None)
               :messages $ {}
               :show-all? false
           :examples $ []
-          :schema $ quote $ Map Tag Dynamic
+          :schema $ quote $ Map Tag DataValue
         'snippet $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def snippet
-            {} (:id nil) (:content |) (:time 0) (:author-id nil) (:type :text)
+            {} (:id None) (:content |) (:time 0) (:author-id None) (:type :text)
           :examples $ []
-          :schema $ quote $ Map Tag Dynamic
+          :schema $ quote $ Map Tag DataValue
+        'twig-key->data-value $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn twig-key->data-value (k)
+            match k
+              (:tag t) (to-tag t)
+              (:string s) s
+              (:number n) n
+          :examples $ []
+          :schema $ quote $ Fn recollect.edn-diff/TwigKey (-> DataValue)
+        'twig-val->data-value $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn twig-val->data-value (v)
+            match v
+              (:nil) None
+              (:bool b) b
+              (:number n) n
+              (:string s) s
+              (:tag t) (to-tag t)
+              (:list items) (map items twig-val->data-value)
+              (:map entries)
+                let
+                    init $ assert-type ({}) (Map DataValue DataValue)
+                  foldl entries init $ fn (acc entry)
+                    hint-fn $ Fn (Map DataValue DataValue) recollect.edn-diff/TwigEntry $ -> (Map DataValue DataValue)
+                    assoc acc
+                      twig-key->data-value $ :key entry
+                      twig-val->data-value $ :val entry
+          :examples $ []
+          :schema $ quote $ Fn recollect.edn-diff/TwigVal (-> DataValue)
+        'twig-val->tag-map $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn twig-val->tag-map (v)
+            match v
+              (:map entries)
+                let
+                    init $ assert-type ({}) (Map Tag DataValue)
+                  foldl entries init $ fn (acc entry)
+                    hint-fn $ Fn (Map Tag DataValue) recollect.edn-diff/TwigEntry $ -> (Map Tag DataValue)
+                    match (:key entry)
+                      (:tag t)
+                        assoc acc (to-tag t)
+                          twig-val->data-value $ :val entry
+                      _ acc
+              _ $ assert-type ({}) (Map Tag DataValue)
+          :examples $ []
+          :schema $ quote $ Fn recollect.edn-diff/TwigVal
+            -> $ Map Tag DataValue
+        'update-session $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn update-session (db sid f)
+            let
+                sessions $ decode-map-as
+                  .unwrap-or (get db :sessions) ({})
+                  Map Number $ Map Tag app.schema/DataValue
+                current $ .unwrap-or (get sessions sid) ({})
+                next-session $ f current
+              assoc db :sessions $ assoc sessions sid next-session
+          :examples $ []
+          :schema $ quote $ Fn (Map Tag DataValue) Number
+            Fn (Map Tag DataValue)
+              -> $ Map Tag DataValue
+            -> $ Map Tag DataValue
         'user $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def user
             {} (:name nil) (:id nil) (:nickname nil) (:avatar nil) (:password nil) (:token nil)
@@ -1513,40 +1805,41 @@
         '*client-caches $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defref *client-caches ({})
           :examples $ []
-          :schema $ quote $ Ref
-            Map Number $ Map Tag Dynamic
+          :schema $ quote $ Ref (Map Number recollect.edn-diff/TwigVal)
         '*initial-db $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defref *initial-db
             if
               path-exists? $ dbg storage-file
               do (println "|Found local EDN data")
-                merge schema/database $ decode-map-as
-                  parse-cirru-edn $ read-file storage-file
-                  Map Tag Dynamic
+                merge schema/database $ match
+                  edn:parse $ read-file storage-file
+                  (:ok edn) (schema/edn->tag-map edn)
+                  (:err detail)
+                    raise $ str "|Failed to parse storage.cirru: " detail
               do (println "|Found no data") schema/database
           :examples $ []
-          :schema $ quote $ Ref (Map Tag Dynamic)
+          :schema $ quote $ Ref (Map Tag schema/DataValue)
         '*reader-reel $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defref *reader-reel @*reel
           :examples $ []
           :schema $ quote $ Ref
-            cumulo-reel.core/ReelState $ Map Tag Dynamic
+            cumulo-reel.core/ReelState $ Map Tag schema/DataValue
         '*reel $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defref *reel
             cumulo-reel.core/ReelState :base @*initial-db :db @*initial-db :records ([]) :merged? false
           :examples $ []
           :schema $ quote $ Ref
-            cumulo-reel.core/ReelState $ Map Tag Dynamic
+            cumulo-reel.core/ReelState $ Map Tag schema/DataValue
         'HttpResponseField $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defunion HttpResponseField Number String (Map Tag String)
           :examples $ []
           :schema $ quote UnionDef
         'as-list $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn as-list (value)
-            decode-map-as value $ List $ Map Tag Dynamic
+            decode-map-as value $ List $ Map Tag app.schema/DataValue
           :examples $ []
           :schema $ quote $ Fn Input
-            -> $ List $ Map Tag Dynamic
+            -> $ List $ Map Tag schema/DataValue
             :generics Input
         'dispatch! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn dispatch! (op sid)
@@ -1563,8 +1856,7 @@
                 (app.schema/ServiceOp control)
                   match control
                     (:effect/persist) (persist-db!)
-                    (:effect/ping)
-                      wss-send! sid $ format-cirru-edn $ :: :effect/pong
+                    (:effect/ping) (wss-send! sid "|[] :effect/pong")
                     (:reel/reset)
                       reset! *reel $ struct-with @*reel
                         :db $ :base @*reel
@@ -1637,6 +1929,7 @@
           :schema $ quote $ Fn (Map Tag Dynamic)
             -> $ Map Tag HttpResponseField
             :features :io :state
+            :open :host
         'persist-db! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn persist-db! ()
             let
@@ -1652,7 +1945,6 @@
         'reload! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn reload! () (println |Code_updated)
             if (not config/dev?) (raise |reloading_only_happens_in_dev_mode)
-            clear-twig-caches!
             reset! *reader-reel $ deref *reel
             sync-clients! $ deref *reader-reel
           :examples $ []
@@ -1677,11 +1969,9 @@
                       dispatch! (app.schema/ConnectionOp :session/connect) sid
                       println "|New client."
                   (:message sid msg)
-                    let
-                        action $ parse-cirru-edn msg
-                      match (schema/decode-server-op action)
-                        (:some op) (dispatch! op sid)
-                        (:none) (eprintln "|Invalid Copyboard wire operation")
+                    match (schema/parse-server-op msg)
+                      (:some op) (dispatch! op sid)
+                      (:none) (eprintln "|Invalid Copyboard wire operation")
                   (:disconnect sid)
                     do (println "|Client closed!")
                       dispatch! (app.schema/ConnectionOp :session/disconnect) sid
@@ -1693,7 +1983,11 @@
                   :port $ :http-port config/site
                   :host |0.0.0.0
                 Map Tag http.core/ServerOptionValue
-              fn (req) (on-request! req)
+              fn (req)
+                hint-fn $ Fn (Map Tag Dynamic)
+                  -> $ Map Tag HttpResponseField
+                  :open :host
+                on-request! req
           :examples $ []
           :schema $ quote $ Fn Number (-> FfiTask) (:features :io :state)
         'storage-file $ %{} 'CodeEntry (:doc |)
@@ -1715,22 +2009,18 @@
                     {}
                   old-store $ get (deref *client-caches) sid
                   new-store $ twig-container db
-                    decode-map-as session $ Map Tag Dynamic
+                    decode-map-as session $ Map Tag app.schema/DataValue
                     , reel-length
-                  changes $ match old-store
-                    (:none)
-                      diff-twig nil new-store $ {} $ :key :id
-                    (:some previous)
-                      diff-twig previous new-store $ {} $ :key :id
-                if
-                  not $ empty? changes
-                  do
-                    wss-send! sid $ format-cirru-edn $ :: :patch changes
-                    swap! *client-caches assoc sid new-store
+                  next-twig $ schema/data-value->twig-val new-store
+                  frame? $ diff-client-twig old-store next-twig
+                match frame?
+                  (:some frame)
+                    do (wss-send! sid frame) (swap! *client-caches assoc sid next-twig)
+                  (:none) &unit
               , &unit
           :examples $ []
           :schema $ quote $ Fn
-            cumulo-reel.core/ReelState $ Map Tag Dynamic
+            cumulo-reel.core/ReelState $ Map Tag schema/DataValue
             -> Unit
             :features :io :state
       :ns $ %{} 'NsEntry (:doc |)
@@ -1740,14 +2030,13 @@
             cumulo-reel.core :refer $ reel-reducer
             app.config :as config
             app.twig.container :refer $ twig-container
-            recollect.diff :refer $ diff-twig
-            recollect.twig :refer $ clear-twig-caches!
             wss.core :refer $ wss-serve! wss-send! wss-each!
             app.$meta :refer $ calcit-dirname
             calcit.std.fs :refer $ path-exists? check-write-file!
             calcit.std.time :refer $ set-interval!
             calcit.std.date :refer $ extract-time get-timestamp get-time!
             calcit.std.path :refer $ join-path
+            recollect.edn-diff :refer $ diff-client-twig
     'app.style $ %{} 'FileEntry
       :defs $ {}
         'button $ %{} 'CodeEntry (:doc |)
@@ -1771,17 +2060,19 @@
       :defs $ {}
         'as-tag-map $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn as-tag-map (value)
-            decode-map-as value $ Map Tag Dynamic
+            decode-map-as value $ Map Tag app.schema/DataValue
           :examples $ []
           :schema $ quote $ Fn Input
-            -> $ Map Tag Dynamic
+            -> $ Map Tag app.schema/DataValue
             :generics Input
         'session-user-id $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn session-user-id (session)
             match (get session :user-id)
               (:none) None
               (:some raw)
-                if (nil? raw) None $ Some $ decode-map-as raw 'String
+                match (try-decode-map-as raw 'String)
+                  (:ok id) (Some id)
+                  (:err _) None
           :examples $ []
           :schema $ quote $ Fn (Map Tag V)
             -> $ Option String
@@ -1795,39 +2086,46 @@
                 router $ as-tag-map $ .unwrap-or (get session :router) ({})
                 sessions $ decode-map-as
                   .unwrap-or (get db :sessions) ({})
-                  Map Number $ Map Tag Dynamic
+                  Map Number $ Map Tag app.schema/DataValue
                 users $ decode-map-as
                   .unwrap-or (get db :users) ({})
-                  Map String $ Map Tag Dynamic
+                  Map String $ Map Tag app.schema/DataValue
                 show-all? $ decode-map-as
                   .unwrap-or (get session :show-all?) false
                   , 'Bool
                 all-snippets $ decode-map-as
                   .unwrap-or (get db :snippets) ([])
-                  List $ Map Tag Dynamic
-                base-data $ {} (:logged-in? logged-in?) (:session session)
-                  :count $ decode-map-as
-                    .unwrap-or (get db :count) 0
-                    , 'Number
-                  :reel-length reel-length
+                  List $ Map Tag app.schema/DataValue
+                base-data $ assert-type
+                  {} (:logged-in? logged-in?) (:session session)
+                    :count $ decode-map-as
+                      .unwrap-or (get db :count) 0
+                      , 'Number
+                    :reel-length reel-length
+                  Map Tag app.schema/DataValue
                 snippets $ if show-all? all-snippets $ with-cpu-time (take-last all-snippets 12)
-              merge base-data $ if logged-in?
-                {}
-                  :user $ twig-user $ .unwrap-or
-                    get users $ .unwrap user-id
-                    {}
-                  :router $ assoc router :data $ match
+                router-name $ match
+                  try-decode-map-as
                     .unwrap-or (get router :name) :unknown
-                    :profile $ twig-members sessions users
-                    _ $ {}
-                  :count $ .len sessions
-                  :color $ rand-hex-color!
-                  :snippets snippets
-                  :show-all? show-all?
+                    , 'Tag
+                  (:ok tag) tag
+                  (:err _) :unknown
+              merge base-data $ if logged-in?
+                assert-type
+                  {}
+                    :user $ twig-user $ .unwrap-or
+                      get users $ .unwrap user-id
+                      {}
+                    :router $ assoc router :data $ if (= router-name :profile) (twig-members sessions users) ({})
+                    :count $ .len sessions
+                    :color $ rand-hex-color!
+                    :snippets snippets
+                    :show-all? show-all?
+                  Map Tag app.schema/DataValue
                 {}
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (Map Tag Dynamic) Number
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag app.schema/DataValue) (Map Tag app.schema/DataValue) Number
+            -> $ Map Tag app.schema/DataValue
             :features :io :js-ffi
         'twig-members $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn twig-members (sessions users)
@@ -1908,8 +2206,8 @@
                   (:snippet/remove-one op-data) (snippet/remove-one db op-data sid op-id op-time)
                   (:session/show-all) (session/show-all db sid)
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) app.schema/RecordOp Number String Number
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag app.schema/DataValue) app.schema/RecordOp Number String Number
+            -> $ Map Tag app.schema/DataValue
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns app.updater
           :require (app.updater.session :as session) (app.updater.user :as user) (app.updater.router :as router) (app.updater.snippet :as snippet)
@@ -1917,39 +2215,51 @@
       :defs $ {} $ 'change
         %{} 'CodeEntry (:doc |)
           :code $ quote $ defn change (db op-data session-id op-id op-time)
-            assoc-in db ([] :sessions session-id :router) op-data
+            app.schema/update-session db session-id $ fn (session)
+              hint-fn $ Fn (Map Tag app.schema/DataValue)
+                -> $ Map Tag app.schema/DataValue
+              assoc session :router op-data
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (Map Tag Dynamic) Number String Number
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag app.schema/DataValue) (Map Tag app.schema/DataValue) Number String Number
+            -> $ Map Tag app.schema/DataValue
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns app.updater.router
     'app.updater.session $ %{} 'FileEntry
       :defs $ {}
         'connect $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn connect (db session-id op-id op-time)
-            assoc-in db ([] :sessions session-id)
-              merge schema/session $ {} $ :id session-id
+            app.schema/update-session db session-id $ fn (_current)
+              hint-fn $ Fn (Map Tag schema/DataValue)
+                -> $ Map Tag schema/DataValue
+              merge schema/session $ assert-type
+                {} $ :id session-id
+                Map Tag schema/DataValue
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) Number String Number
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag schema/DataValue) Number String Number
+            -> $ Map Tag schema/DataValue
         'disconnect $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn disconnect (db session-id op-id op-time)
-            update db :sessions $ fn (session) (dissoc session session-id)
+            let
+                sessions $ decode-map-as
+                  .unwrap-or (get db :sessions) ({})
+                  Map Number $ Map Tag app.schema/DataValue
+              assoc db :sessions $ dissoc sessions session-id
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) Number String Number
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag schema/DataValue) Number String Number
+            -> $ Map Tag schema/DataValue
         'remove-message $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn remove-message (db message-id sid op-id op-time)
-            update-in db ([] :sessions sid :messages)
-              fn (messages?)
-                let
-                    messages $ decode-map-as
-                      .unwrap-or messages? $ {}
-                      Map String Dynamic
-                  .dissoc messages message-id
+            app.schema/update-session db sid $ fn (session)
+              hint-fn $ Fn (Map Tag schema/DataValue)
+                -> $ Map Tag schema/DataValue
+              let
+                  messages $ decode-map-as
+                    .unwrap-or (get session :messages) ({})
+                    Map String app.schema/DataValue
+                assoc session :messages $ .dissoc messages message-id
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) String Number String Number
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag schema/DataValue) String Number String Number
+            -> $ Map Tag schema/DataValue
           :tests $ [] $ %{} 'TestEntry (:name |legacy-wire-id-removes-only-target)
             :code $ quote $ let
                 id |toast-1
@@ -1979,10 +2289,13 @@
                 app.schema/remote-op-to-wire $ app.schema/RemoteOp :session/remove-message id
         'show-all $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn show-all (db sid)
-            assoc-in db ([] :sessions sid :show-all?) true
+            app.schema/update-session db sid $ fn (session)
+              hint-fn $ Fn (Map Tag schema/DataValue)
+                -> $ Map Tag schema/DataValue
+              assoc session :show-all? true
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) Number
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag schema/DataValue) Number
+            -> $ Map Tag schema/DataValue
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns app.updater.session
           :require $ app.schema :as schema
@@ -1990,27 +2303,33 @@
       :defs $ {}
         'as-snippets $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn as-snippets (value)
-            decode-map-as value $ List $ Map Tag Dynamic
+            decode-map-as value $ List $ Map Tag app.schema/DataValue
           :examples $ []
           :schema $ quote $ Fn Input
-            -> $ List $ Map Tag Dynamic
+            -> $ List $ Map Tag schema/DataValue
             :generics Input
         'create $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn create (db op-data sid op-id op-time)
-            update db :snippets $ fn (ss)
-              conj (as-snippets ss)
-                merge schema/snippet $ {} (:id op-id) (:content op-data) (:time op-time)
+            let
+                ss $ as-snippets $ .unwrap-or (get db :snippets) ([])
+                item $ merge schema/snippet $ assert-type
+                  {} (:id op-id) (:content op-data) (:time op-time)
+                  Map Tag schema/DataValue
+              assoc db :snippets $ conj ss item
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) String Number String Number
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag schema/DataValue) String Number String Number
+            -> $ Map Tag schema/DataValue
         'create-file $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn create-file (db url kind sid op-id op-time)
-            update db :snippets $ fn (ss)
-              conj (as-snippets ss)
-                merge schema/snippet $ {} (:id op-id) (:content url) (:time op-time) (:type kind) (:url url)
+            let
+                ss $ as-snippets $ .unwrap-or (get db :snippets) ([])
+                item $ merge schema/snippet $ assert-type
+                  {} (:id op-id) (:content url) (:time op-time) (:type kind) (:url url)
+                  Map Tag schema/DataValue
+              assoc db :snippets $ conj ss item
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) String Tag Number String Number
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag schema/DataValue) String Tag Number String Number
+            -> $ Map Tag schema/DataValue
         'remove-one $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn remove-one (db snippet-id sid op-id op-time)
             update db :snippets $ fn (snippets)
@@ -2018,8 +2337,8 @@
                 fn (s)
                   = (Some snippet-id) (get s :id)
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) String Number String Number
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag schema/DataValue) String Number String Number
+            -> $ Map Tag schema/DataValue
           :tests $ [] $ %{} 'TestEntry (:name |remove-matching-id)
             :code $ quote $ assert=
               [] $ {} $ :id |keep
@@ -2038,17 +2357,17 @@
       :defs $ {}
         'as-map $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn as-map (value)
-            decode-map-as value $ Map Tag Dynamic
+            decode-map-as value $ Map Tag app.schema/DataValue
           :examples $ []
           :schema $ quote $ Fn Input
-            -> $ Map Tag Dynamic
+            -> $ Map Tag app.schema/DataValue
             :generics Input
         'as-users $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn as-users (value)
-            decode-map-as value $ Map Dynamic $ Map Tag Dynamic
+            decode-map-as value $ Map app.schema/DataValue $ Map Tag app.schema/DataValue
           :examples $ []
           :schema $ quote $ Fn Input
-            -> $ Map Dynamic $ Map Tag Dynamic
+            -> $ Map app.schema/DataValue $ Map Tag app.schema/DataValue
             :generics Input
         'log-in $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn log-in (db op-data sid op-id op-time)
@@ -2066,61 +2385,61 @@
                         , String
                       (:ok name) (= username name)
                       (:err _) false
-              update-in db ([] :sessions sid)
-                fn (session?)
-                  as-map $ if (.some? maybe-user)
-                    if
-                      match
-                        try-decode-map-as
-                          .unwrap-or
-                            get (unwrap-user maybe-user) :password
-                            , |unknown
-                          , String
-                        (:ok digest)
-                          = (md5 password) digest
-                        (:err _) false
-                      assoc
-                        as-map $ .unwrap-or session? {}
-                        , :user-id $ .unwrap-or
-                          get (unwrap-user maybe-user) :id
-                          , |unknown
-                      assoc
-                        as-map $ .unwrap-or session? {}
-                        , :messages $ assoc
-                          .unwrap-or
-                            get
-                              as-map $ .unwrap-or session? {}
-                              , :messages
-                            , {}
-                          , op-id $ {} (:id op-id)
-                            :text $ str "|Wrong password for " username
-                    assoc
-                      as-map $ .unwrap-or session? {}
-                      , :messages $ assoc
+              app.schema/update-session db sid $ fn (session)
+                hint-fn $ Fn (Map Tag app.schema/DataValue)
+                  -> $ Map Tag app.schema/DataValue
+                if (.some? maybe-user)
+                  if
+                    match
+                      try-decode-map-as
                         .unwrap-or
-                          get
-                            as-map $ .unwrap-or session? {}
-                            , :messages
-                          , {}
-                        , op-id $ {} (:id op-id)
+                          get (unwrap-user maybe-user) :password
+                          , |unknown
+                        , String
+                      (:ok digest)
+                        = (md5 password) digest
+                      (:err _) false
+                    assoc session :user-id $ .unwrap-or
+                      get (unwrap-user maybe-user) :id
+                      , |unknown
+                    let
+                        messages $ decode-map-as
+                          .unwrap-or (get session :messages) ({})
+                          Map String app.schema/DataValue
+                        msg $ assert-type
+                          {} (:id op-id)
+                            :text $ str "|Wrong password for " username
+                          Map Tag app.schema/DataValue
+                      assoc session :messages $ assoc messages op-id msg
+                  let
+                      messages $ decode-map-as
+                        .unwrap-or (get session :messages) ({})
+                        Map String app.schema/DataValue
+                      msg $ assert-type
+                        {} (:id op-id)
                           :text $ str "|No user named: " username
+                        Map Tag app.schema/DataValue
+                    assoc session :messages $ assoc messages op-id msg
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) app.schema/Credentials Number String Number
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag app.schema/DataValue) app.schema/Credentials Number String Number
+            -> $ Map Tag app.schema/DataValue
         'log-out $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn log-out (db session-id)
-            assoc-in db ([] :sessions session-id :user-id) nil
+            app.schema/update-session db session-id $ fn (session)
+              hint-fn $ Fn (Map Tag app.schema/DataValue)
+                -> $ Map Tag app.schema/DataValue
+              assoc session :user-id None
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) Number
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag app.schema/DataValue) Number
+            -> $ Map Tag app.schema/DataValue
         'sign-up $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn sign-up (db op-data sid op-id op-time)
             let
                 username $ :username op-data
                 password $ :password op-data
+                users $ as-users $ .unwrap-or (get db :users) ({})
                 maybe-user $ find
-                  map
-                    map-entries $ as-users $ .unwrap-or (get db :users) ({})
+                  map (map-entries users)
                     fn (entry) (:value entry)
                   fn (user)
                     match
@@ -2130,19 +2449,32 @@
                       (:ok name) (= username name)
                       (:err _) false
               if (.some? maybe-user)
-                update-in db ([] :sessions sid :messages)
-                  fn (messages?)
-                    as-map $ assoc (.unwrap-or messages? {}) op-id $ {} (:id op-id)
-                      :text $ str "|Name is taken: " username
-                -> db
-                  assoc-in ([] :sessions sid :user-id) op-id
-                  assoc-in ([] :users op-id)
-                    {} (:id op-id) (:name username) (:nickname username)
-                      :password $ md5 password
-                      :avatar nil
+                app.schema/update-session db sid $ fn (session)
+                  hint-fn $ Fn (Map Tag app.schema/DataValue)
+                    -> $ Map Tag app.schema/DataValue
+                  let
+                      messages $ decode-map-as
+                        .unwrap-or (get session :messages) ({})
+                        Map String app.schema/DataValue
+                      msg $ assert-type
+                        {} (:id op-id)
+                          :text $ str "|Name is taken: " username
+                        Map Tag app.schema/DataValue
+                    assoc session :messages $ assoc messages op-id msg
+                let
+                    new-user $ assert-type
+                      {} (:id op-id) (:name username) (:nickname username)
+                        :password $ md5 password
+                        :avatar None
+                      Map Tag app.schema/DataValue
+                    db-with-session $ app.schema/update-session db sid $ fn (session)
+                      hint-fn $ Fn (Map Tag app.schema/DataValue)
+                        -> $ Map Tag app.schema/DataValue
+                      assoc session :user-id op-id
+                  assoc db-with-session :users $ assoc users op-id new-user
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) app.schema/Credentials Number String Number
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag app.schema/DataValue) app.schema/Credentials Number String Number
+            -> $ Map Tag app.schema/DataValue
         'unwrap-user $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn unwrap-user (value)
             match value
