@@ -46,6 +46,7 @@
                   on-open $ fn (event) (simulate-login!) &unit
                   on-close $ fn (event) (reset! *store-twig None)
                     reset! *store $ app.schema/ViewState :offline
+                    render-app!
                     js/console.error "|Lost connection!"
                     , &unit
                   on-data $ fn (raw)
@@ -64,7 +65,9 @@
               (app.schema/LocalOp action)
                 match action
                   (:states cursor s)
-                    reset! *states $ update-states @*states cursor s
+                    do
+                      reset! *states $ update-states @*states cursor s
+                      render-app!
                   (:effect/connect) (connect!)
               (app.schema/RemoteOp action)
                 ws-send! $ schema/remote-op-to-wire action
@@ -80,7 +83,7 @@
                   response $ calcit.js/js-await $ js/fetch (if config/dev? |http://localhost:11030/ |/apis/query)
                   text $ decode-map-as
                     calcit.js/js-await $ .!text response
-                    , 'String
+                    , String
                   parsed $ match (edn:parse text)
                     (:ok edn) (schema/edn->tag-map edn)
                     (:err _) ({})
@@ -90,13 +93,15 @@
                   try-decode-map-as snippets $ List $ Map Tag app.schema/DataValue
                   (:ok xs) xs
                   (:err _) ([])
+                render-app!
                 , &unit
               fn (error) (js/console.warn |Failed-to-load-preview-data error)
                 reset! *preview-data $ []
+                render-app!
                 , &unit
             , &unit
           :examples $ []
-          :schema $ quote $ Fn (-> Unit) (:features :js-ffi :state) (:async) (:open :decode)
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state) (:async) (:open :decode)
         'main! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn main! ()
             println "|Running mode:" $ if config/dev? |dev |release
@@ -104,9 +109,6 @@
             if config/dev? $ calcit.js/load-console-formatter!
             render-app!
             connect!
-            add-watch! *store :changes $ fn (store prev) (render-app!)
-            add-watch! *states :changes $ fn (states prev) (render-app!)
-            add-watch! *preview-data :changes $ fn (states prev) (render-app!)
             on-page-touch $ fn ()
               when
                 = @*store $ app.schema/ViewState :offline
@@ -143,12 +145,13 @@
                         do
                           reset! *store-twig $ Some next-twig
                           reset! *store $ app.schema/ViewState :ready $ schema/twig-val->tag-map next-twig
+                          render-app!
                       (:err err)
                         js/console.error "|Patch failed:" $ twig-patch-error-message err
               (:effect/pong) &unit
             , &unit
           :examples $ []
-          :schema $ quote $ Fn schema/ServerEvent (-> Unit) (:features :js-ffi :state)
+          :schema $ quote $ Fn schema/ServerEvent (-> Unit) (:features :io :js-ffi :state)
         'read-from-clipboard! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn read-from-clipboard! ()
             match
@@ -168,11 +171,7 @@
                   .some? $ nil->option client-errors
                   .some? $ nil->option server-errors
                 show-hud! |error $ str client-errors &newline server-errors
-                do (show-hud! |inactive nil) (remove-watch! *store :changes) (remove-watch! *states :changes) (clear-cache!) (render-app!)
-                  add-watch! *store :changes $ fn (store prev) (render-app!)
-                  add-watch! *states :changes $ fn (states prev) (render-app!)
-                  println "|Code updated."
-                  show-hud! |ok~ nil
+                do (show-hud! |inactive nil) (clear-cache!) (render-app!) (println "|Code updated.") (show-hud! |ok~ nil)
             , &unit
           :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
@@ -1343,6 +1342,19 @@
             :session/show-all
           :examples $ []
           :schema $ quote EnumDef
+        'RemoteWireOp $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defenum RemoteWireOp
+            :user/log-in $ List String
+            :user/sign-up $ List String
+            :user/log-out Nil
+            :session/remove-message $ Map Tag String
+            :router/change $ Map Tag app.schema/DataValue
+            :snippet/create String
+            :snippet/create-file String Tag
+            :snippet/remove-one String
+            :session/show-all Nil
+          :examples $ []
+          :schema $ quote EnumDef
         'ServerEvent $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defenum ServerEvent (:effect/pong)
             :patch $ List recollect.edn-diff/TwigChange
@@ -1693,19 +1705,19 @@
           :code $ quote $ defn remote-op-to-wire (op)
             match op
               (:user/log-in credentials)
-                :: :user/log-in $ [] (:username credentials) (:password credentials)
+                RemoteWireOp :user/log-in $ [] (:username credentials) (:password credentials)
               (:user/sign-up credentials)
-                :: :user/sign-up $ [] (:username credentials) (:password credentials)
-              (:user/log-out) (:: :user/log-out nil)
+                RemoteWireOp :user/sign-up $ [] (:username credentials) (:password credentials)
+              (:user/log-out) (RemoteWireOp :user/log-out nil)
               (:session/remove-message id)
-                :: :session/remove-message $ {} $ :id id
-              (:router/change value) (:: :router/change value)
-              (:snippet/create value) (:: :snippet/create value)
-              (:snippet/create-file value other) (:: :snippet/create-file value other)
-              (:snippet/remove-one value) (:: :snippet/remove-one value)
-              (:session/show-all) (:: :session/show-all nil)
+                RemoteWireOp :session/remove-message $ {} $ :id id
+              (:router/change value) (RemoteWireOp :router/change value)
+              (:snippet/create value) (RemoteWireOp :snippet/create value)
+              (:snippet/create-file value other) (RemoteWireOp :snippet/create-file value other)
+              (:snippet/remove-one value) (RemoteWireOp :snippet/remove-one value)
+              (:session/show-all) (RemoteWireOp :session/show-all nil)
           :examples $ []
-          :schema $ quote $ Fn RemoteOp (-> AnyEnum) (:open :reflect)
+          :schema $ quote $ Fn RemoteOp (-> RemoteWireOp)
         'router $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def router
             {} (:name None) (:title None)
@@ -1716,12 +1728,12 @@
         'service-op-to-wire $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn service-op-to-wire (op)
             match op
-              (:effect/ping) (:: :effect/ping)
-              (:effect/persist) (:: :effect/persist)
-              (:reel/reset) (:: :reel/reset)
-              (:reel/merge) (:: :reel/merge)
+              (:effect/ping) (ServiceOp :effect/ping)
+              (:effect/persist) (ServiceOp :effect/persist)
+              (:reel/reset) (ServiceOp :reel/reset)
+              (:reel/merge) (ServiceOp :reel/merge)
           :examples $ []
-          :schema $ quote $ Fn ServiceOp (-> AnyEnum) (:open :reflect)
+          :schema $ quote $ Fn ServiceOp (-> ServiceOp)
         'session $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def session
             {} (:user-id None) (:id None) (:nickname None)
