@@ -490,8 +490,9 @@
                     d! $ app.schema/RemoteOp :snippet/create $ decode-map-as content 'String
                     d! $ app.schema/LocalOp :states cursor $ assoc state :content |
                   , &unit
-                confirm-plugin $ use-confirm (>> states :clipboard-confirm)
+                confirm-plugin $ use-confirm-with (>> states :clipboard-confirm)
                   {} $ :text "|Clipboard content detected, would you like to fill it into the input box?"
+                  fn (cursor state) (app.schema/LocalOp :states cursor state)
                 props $ {} (:value content)
                   :style $ {} (:min-height 120) (:font-family ui/font-code) (:overflow :auto) (:width |100%) (:white-space :pre) (:resize :vertical)
                   :autofocus true
@@ -679,8 +680,9 @@
                 content $ decode-map-as
                   .unwrap-or (get snippet :content) |
                   , 'String
-                remove-plugin $ use-confirm (>> states :remove)
+                remove-plugin $ use-confirm-with (>> states :remove)
                   {} $ :text "|Sure to remove?"
+                  fn (cursor state) (app.schema/LocalOp :states cursor state)
                 some-img $ if
                   match
                     try-decode-map-as
@@ -858,10 +860,10 @@
             respo.comp.space :refer $ =<
             app.comp.copied :refer $ comp-copied
             app.style :as style
-            respo-alerts.core :refer $ use-confirm
             feather.core :refer $ comp-i
             app.comp.upload :refer $ upload-file!
             js-ffi.browser :refer $ clipboard-read-text!
+            respo-alerts.core :refer $ use-confirm-with
     'app.comp.login $ %{} 'FileEntry
       :defs $ {}
         'comp-login $ %{} 'CodeEntry (:doc |)
@@ -1346,13 +1348,13 @@
           :code $ quote $ defenum RemoteWireOp
             :user/log-in $ List String
             :user/sign-up $ List String
-            :user/log-out Nil
+            :user/log-out
             :session/remove-message $ Map Tag String
             :router/change $ Map Tag app.schema/DataValue
             :snippet/create String
             :snippet/create-file String Tag
             :snippet/remove-one String
-            :session/show-all Nil
+            :session/show-all
           :examples $ []
           :schema $ quote EnumDef
         'ServerEvent $ %{} 'CodeEntry (:doc |)
@@ -1579,9 +1581,9 @@
             -> $ Map Tag DataValue
         'notification $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def notification
-            {} (:id nil) (:kind nil) (:text nil)
+            {} (:id None) (:kind None) (:text None)
           :examples $ []
-          :schema $ quote $ Map Tag Nil
+          :schema $ quote $ Map Tag (Option String)
         'parse-server-op $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn parse-server-op (raw)
             let
@@ -1708,14 +1710,14 @@
                 RemoteWireOp :user/log-in $ [] (:username credentials) (:password credentials)
               (:user/sign-up credentials)
                 RemoteWireOp :user/sign-up $ [] (:username credentials) (:password credentials)
-              (:user/log-out) (RemoteWireOp :user/log-out nil)
+              (:user/log-out) (RemoteWireOp :user/log-out)
               (:session/remove-message id)
                 RemoteWireOp :session/remove-message $ {} $ :id id
               (:router/change value) (RemoteWireOp :router/change value)
               (:snippet/create value) (RemoteWireOp :snippet/create value)
               (:snippet/create-file value other) (RemoteWireOp :snippet/create-file value other)
               (:snippet/remove-one value) (RemoteWireOp :snippet/remove-one value)
-              (:session/show-all) (RemoteWireOp :session/show-all nil)
+              (:session/show-all) (RemoteWireOp :session/show-all)
           :examples $ []
           :schema $ quote $ Fn RemoteOp (-> RemoteWireOp)
         'router $ %{} 'CodeEntry (:doc |)
@@ -1807,9 +1809,9 @@
             -> $ Map Tag DataValue
         'user $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def user
-            {} (:name nil) (:id nil) (:nickname nil) (:avatar nil) (:password nil) (:token nil)
+            {} (:name None) (:id None) (:nickname None) (:avatar None) (:password None) (:token None)
           :examples $ []
-          :schema $ quote $ Map Tag Nil
+          :schema $ quote $ Map Tag (Option String)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns app.schema
     'app.server $ %{} 'FileEntry
@@ -2158,10 +2160,7 @@
           :tests $ [] $ %{} 'TestEntry (:name |members-preserve-unknown-and-names)
             :code $ quote $ let
                 sessions $ decode-map-as
-                  {}
-                    1 $ {} $ :user-id nil
-                    2 $ {} $ :user-id |u1
-                    3 $ {} $ :user-id |u2
+                  parse-cirru-edn "|{} (1 $ {} $ :user-id nil) (2 $ {} $ :user-id |u1) (3 $ {} $ :user-id |u2)"
                   Map Number $ Map Tag Dynamic
                 users $ decode-map-as
                   {}
