@@ -78,8 +78,8 @@
           :schema $ quote $ Fn schema/UiOp (-> Unit) (:features :io :js-ffi :state)
         'load-preview-data! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn load-preview-data! ()
-            try
-              let
+            match
+              try-js $ let
                   response $ calcit.js/js-await $ js/fetch (if config/dev? |http://localhost:11030/ |/apis/query)
                   text $ decode-map-as
                     calcit.js/js-await $ .!text response
@@ -95,11 +95,12 @@
                   (:err _) ([])
                 render-app!
                 , &unit
-              fn (error) (js/console.warn |Failed-to-load-preview-data error)
-                reset! *preview-data $ []
-                render-app!
-                , &unit
-            , &unit
+              (:ok _) &unit
+              (:err error)
+                do (js/console.warn |Failed-to-load-preview-data error)
+                  reset! *preview-data $ []
+                  render-app!
+                  , &unit
           :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state) (:async) (:open :decode)
         'main! $ %{} 'CodeEntry (:doc |)
@@ -168,8 +169,8 @@
                 show-hud! $ js-cast hud! $ Fn String (JsNullish String) (-> Unit) (:features :js-ffi)
               if
                 or
-                  .some? $ nil->option client-errors
-                  .some? $ nil->option server-errors
+                  .some? $ js-nullish->option client-errors
+                  .some? $ js-nullish->option server-errors
                 show-hud! |error $ str client-errors &newline server-errors
                 do (show-hud! |inactive nil) (clear-cache!) (render-app!) (println "|Code updated.") (show-hud! |ok~ nil)
             , &unit
@@ -1186,14 +1187,14 @@
                       , &unit
                   <> |Upload
                 if uploading?
-                  Some $ span
+                  span
                     {} (:class-name css/font-fancy)
                       :style $ {} (:margin-left 8) (:font-size 12) (:font-style :italic)
                         :color $ hsl 0 0 60
                     <> $ str "|uploading: "
                       .round $ * 100 up
                       , |%
-                  , None
+                  span $ {}
           :examples $ []
           :schema $ quote $ Fn respo.schema/States (Map Tag schema/DataValue) (-> respo.schema/Component) (:features :js-ffi)
         'decorate-name $ %{} 'CodeEntry
@@ -1891,7 +1892,7 @@
           :code $ quote $ defn get-backup-path! ()
             let
                 now $ extract-time $ get-time!
-              join-path calcit-dirname |backups
+              join-path $ [] calcit-dirname |backups
                 str $ .unwrap-or (get now :month) 0
                 str
                   .unwrap-or (get now :day) 0
@@ -2018,13 +2019,16 @@
                   reel-state reel
                   db $ :db reel-state
                   reel-length $ .len $ :records reel-state
-                  session $ .unwrap-or
-                    get-in db $ [] :sessions sid
-                    {}
+                  session $ match (get db :sessions)
+                    (:none) ({})
+                    (:some raw-sessions)
+                      match
+                        try-decode-map-as raw-sessions $ Map Number $ Map Tag app.schema/DataValue
+                        (:ok sessions)
+                          .unwrap-or (get sessions sid) ({})
+                        (:err _) ({})
                   old-store $ get (deref *client-caches) sid
-                  new-store $ twig-container db
-                    decode-map-as session $ Map Tag app.schema/DataValue
-                    , reel-length
+                  new-store $ twig-container db session reel-length
                   next-twig $ schema/data-value->twig-val new-store
                   frame? $ diff-client-twig old-store next-twig
                 match frame?
@@ -2147,10 +2151,12 @@
               MapEntryDecision :keep k $ match (session-user-id session)
                 (:none) |unknown
                 (:some id)
-                  match
-                    get-in users $ [] id :name
-                    (:ok raw) (decode-map-as raw String)
-                    (:err _) |unknown
+                  match (get users id)
+                    (:none) |unknown
+                    (:some user)
+                      match (get user :name)
+                        (:none) |unknown
+                        (:some raw) (decode-map-as raw String)
           :examples $ []
           :schema $ quote $ Fn
             Map Number $ Map Tag SessionValue
@@ -2292,10 +2298,20 @@
                           _ $ raise "|Expected a remove-message operation"
                       _ $ raise "|Expected a remote operation"
                   (:none) (raise "|Expected a valid message id")
+                messages $ match (get next :sessions)
+                  (:some raw-sessions)
+                    match
+                      try-decode-map-as raw-sessions $ Map Number $ Map Tag app.schema/DataValue
+                      (:ok sessions)
+                        match (get sessions 1)
+                          (:some session) (get session :messages)
+                          (:none) None
+                      (:err _) None
+                  (:none) None
               assert=
-                Result :ok $ {} $ |toast-2
+                Some $ {} $ |toast-2
                   {} $ :id |toast-2
-                get-in next $ [] :sessions 1 :messages
+                , messages
               assert= None $ app.schema/decode-server-op $ :: :session/remove-message
                 {} $ :id 42
               assert=
