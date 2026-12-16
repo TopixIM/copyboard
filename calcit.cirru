@@ -2160,7 +2160,10 @@
           :tests $ [] $ %{} 'TestEntry (:name |members-preserve-unknown-and-names)
             :code $ quote $ let
                 sessions $ decode-map-as
-                  parse-cirru-edn "|{} (1 $ {} $ :user-id nil) (2 $ {} $ :user-id |u1) (3 $ {} $ :user-id |u2)"
+                  match
+                    edn:parse "|{} (1 $ {} $ :user-id nil) (2 $ {} $ :user-id |u1) (3 $ {} $ :user-id |u2)"
+                    (:ok v) v
+                    (:err e) (raise e)
                   Map Number $ Map Tag Dynamic
                 users $ decode-map-as
                   {}
