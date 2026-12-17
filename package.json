@@ -23,7 +23,7 @@
   "author": "jiyinyiyong",
   "license": "MIT",
   "dependencies": {
-    "@calcit/procs": "0.66.0-rc.4",
+    "@calcit/procs": "0.66.0",
     "axios": "^1.20.0",
     "mime": "^4.1.0"
   },
