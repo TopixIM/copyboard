@@ -936,10 +936,6 @@
         'on-submit $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn on-submit (username password signup?)
             fn (e dispatch!)
-              fn-type $ Fn respo.schema/RespoEvent
-                Fn schema/RemoteOp $ -> Unit
-                -> Unit
-                :features :js-ffi
               dispatch! $ if signup?
                 app.schema/RemoteOp :user/sign-up $ app.schema/Credentials :username username :password password
                 app.schema/RemoteOp :user/log-in $ app.schema/Credentials :username username :password password
@@ -1555,8 +1551,6 @@
                 let
                     init $ assert-type ({}) (Map DataValue DataValue)
                   foldl (.to-list entries) init $ fn (acc pair)
-                    fn-type $ Fn (Map DataValue DataValue) (Tuple EdnValue EdnValue)
-                      -> $ Map DataValue DataValue
                     assoc acc
                       edn->data-value $ nth pair 0
                       edn->data-value $ nth pair 1
@@ -1569,8 +1563,6 @@
                 let
                     init $ assert-type ({}) (Map Tag DataValue)
                   foldl (.to-list entries) init $ fn (acc pair)
-                    fn-type $ Fn (Map Tag DataValue) (Tuple EdnValue EdnValue)
-                      -> $ Map Tag DataValue
                     match (nth pair 0)
                       (:tag t)
                         assoc acc (to-tag t)
@@ -1771,7 +1763,6 @@
                 let
                     init $ assert-type ({}) (Map DataValue DataValue)
                   foldl entries init $ fn (acc entry)
-                    fn-type $ Fn (Map DataValue DataValue) recollect.edn-diff/TwigEntry $ -> (Map DataValue DataValue)
                     assoc acc
                       twig-key->data-value $ :key entry
                       twig-val->data-value $ :val entry
@@ -1784,7 +1775,6 @@
                 let
                     init $ assert-type ({}) (Map Tag DataValue)
                   foldl entries init $ fn (acc entry)
-                    fn-type $ Fn (Map Tag DataValue) recollect.edn-diff/TwigEntry $ -> (Map Tag DataValue)
                     match (:key entry)
                       (:tag t)
                         assoc acc (to-tag t)
@@ -1977,7 +1967,6 @@
           :code $ quote $ defn run-server! (port)
             wss-serve! (&{} :port port)
               fn (data)
-                fn-type $ Fn wss.core/WssEvent $ -> Unit
                 match data
                   (:connect sid)
                     do
@@ -2235,10 +2224,7 @@
       :defs $ {} $ 'change
         %{} 'CodeEntry (:doc |)
           :code $ quote $ defn change (db op-data session-id op-id op-time)
-            app.schema/update-session db session-id $ fn (session)
-              fn-type $ Fn (Map Tag app.schema/DataValue)
-                -> $ Map Tag app.schema/DataValue
-              assoc session :router op-data
+            app.schema/update-session db session-id $ fn (session) (assoc session :router op-data)
           :examples $ []
           :schema $ quote $ Fn (Map Tag app.schema/DataValue) (Map Tag app.schema/DataValue) Number String Number
             -> $ Map Tag app.schema/DataValue
@@ -2249,8 +2235,6 @@
         'connect $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn connect (db session-id op-id op-time)
             app.schema/update-session db session-id $ fn (_current)
-              fn-type $ Fn (Map Tag schema/DataValue)
-                -> $ Map Tag schema/DataValue
               merge schema/session $ assert-type
                 {} $ :id session-id
                 Map Tag schema/DataValue
@@ -2270,8 +2254,6 @@
         'remove-message $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn remove-message (db message-id sid op-id op-time)
             app.schema/update-session db sid $ fn (session)
-              fn-type $ Fn (Map Tag schema/DataValue)
-                -> $ Map Tag schema/DataValue
               let
                   messages $ decode-map-as
                     .unwrap-or (get session :messages) ({})
@@ -2319,10 +2301,7 @@
                 app.schema/remote-op-to-wire $ app.schema/RemoteOp :session/remove-message id
         'show-all $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn show-all (db sid)
-            app.schema/update-session db sid $ fn (session)
-              fn-type $ Fn (Map Tag schema/DataValue)
-                -> $ Map Tag schema/DataValue
-              assoc session :show-all? true
+            app.schema/update-session db sid $ fn (session) (assoc session :show-all? true)
           :examples $ []
           :schema $ quote $ Fn (Map Tag schema/DataValue) Number
             -> $ Map Tag schema/DataValue
@@ -2416,8 +2395,6 @@
                       (:ok name) (= username name)
                       (:err _) false
               app.schema/update-session db sid $ fn (session)
-                fn-type $ Fn (Map Tag app.schema/DataValue)
-                  -> $ Map Tag app.schema/DataValue
                 if (.some? maybe-user)
                   if
                     match
@@ -2455,10 +2432,7 @@
             -> $ Map Tag app.schema/DataValue
         'log-out $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn log-out (db session-id)
-            app.schema/update-session db session-id $ fn (session)
-              fn-type $ Fn (Map Tag app.schema/DataValue)
-                -> $ Map Tag app.schema/DataValue
-              assoc session :user-id None
+            app.schema/update-session db session-id $ fn (session) (assoc session :user-id None)
           :examples $ []
           :schema $ quote $ Fn (Map Tag app.schema/DataValue) Number
             -> $ Map Tag app.schema/DataValue
@@ -2480,8 +2454,6 @@
                       (:err _) false
               if (.some? maybe-user)
                 app.schema/update-session db sid $ fn (session)
-                  fn-type $ Fn (Map Tag app.schema/DataValue)
-                    -> $ Map Tag app.schema/DataValue
                   let
                       messages $ decode-map-as
                         .unwrap-or (get session :messages) ({})
@@ -2497,10 +2469,7 @@
                         :password $ md5 password
                         :avatar None
                       Map Tag app.schema/DataValue
-                    db-with-session $ app.schema/update-session db sid $ fn (session)
-                      fn-type $ Fn (Map Tag app.schema/DataValue)
-                        -> $ Map Tag app.schema/DataValue
-                      assoc session :user-id op-id
+                    db-with-session $ app.schema/update-session db sid $ fn (session) (assoc session :user-id op-id)
                   assoc db-with-session :users $ assoc users op-id new-user
           :examples $ []
           :schema $ quote $ Fn (Map Tag app.schema/DataValue) app.schema/Credentials Number String Number
