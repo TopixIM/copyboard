@@ -172,7 +172,7 @@
                   .some? $ js-nullish->option client-errors
                   .some? $ js-nullish->option server-errors
                 show-hud! |error $ str client-errors &newline server-errors
-                do (show-hud! |inactive nil) (clear-cache!) (render-app!) (println "|Code updated.") (show-hud! |ok~ nil)
+                do (show-hud! |inactive |) (clear-cache!) (render-app!) (println "|Code updated.") (show-hud! |ok~ |Ok)
             , &unit
           :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
