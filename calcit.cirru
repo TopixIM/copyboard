@@ -3,35 +3,28 @@
   :about "|Machine-generated snapshot. Do not edit directly — changes will be overwritten. Use `calcit query` to inspect and `calcit edit`/`calcit tree` to modify. Run `calcit docs agents --contract` before mutations; use `--full` for first orientation or changed contract digest. Manual edits must follow format and schema conventions, then run `calcit edit format`."
   :package |app
   :entries $ {}
-    :default $ {} (:description |) (:init-fn 'app.client/main!) (:mode :js) (:reload-fn 'app.client/reload!) (:target :browser)
-      :feature-policy $ {}
+    :default $ {} (:init-fn 'app.client/main!) (:mode :js) (:reload-fn 'app.client/reload!) (:target :browser)
       :modules $ [] |respo.calcit/ |recollect/ |respo-ui.calcit/ |ws-edn.calcit/ |cumulo-util.calcit/ |respo-message.calcit/ |cumulo-reel.calcit/ |respo-feather.calcit/ |alerts.calcit/ |js-ffi/
       :type-slots $ {} $ :dispatch-op 'app.schema/UiOp
-    :server $ {} (:description |) (:init-fn 'app.server/main!) (:mode :native) (:reload-fn 'app.server/reload!) (:target :native)
-      :feature-policy $ {}
+    :server $ {} (:init-fn 'app.server/main!) (:mode :native) (:reload-fn 'app.server/reload!) (:target :native)
       :modules $ [] |recollect/ |cumulo-util.calcit/ |cumulo-reel.calcit/ |calcit.std/ |calcit-wss/ |calcit-http/
-      :type-slots $ {}
   :files $ {}
     'app.client $ %{} 'FileEntry
       :defs $ {}
-        '*preview-data $ %{} 'CodeEntry (:doc |)
+        '*preview-data $ %{} 'CodeEntry
           :code $ quote $ defref *preview-data ([])
-          :examples $ []
           :schema $ quote $ Ref
             List $ Map Tag schema/DataValue
-        '*states $ %{} 'CodeEntry (:doc |)
+        '*states $ %{} 'CodeEntry
           :code $ quote $ defref *states ({})
-          :examples $ []
           :schema $ quote $ Ref (Map Tag respo.schema/StateValue)
-        '*store $ %{} 'CodeEntry (:doc |)
+        '*store $ %{} 'CodeEntry
           :code $ quote $ defref *store (app.schema/ViewState :initial)
-          :examples $ []
           :schema $ quote $ Ref schema/ViewState
-        '*store-twig $ %{} 'CodeEntry (:doc |)
+        '*store-twig $ %{} 'CodeEntry
           :code $ quote $ defref *store-twig None
-          :examples $ []
           :schema $ quote $ Ref (Option recollect.edn-diff/TwigVal)
-        'connect! $ %{} 'CodeEntry (:doc |)
+        'connect! $ %{} 'CodeEntry
           :code $ quote $ defn connect! ()
             let
                 parse-url $ js-cast url-parse $ Fn String Bool (-> JsObject) (:features :js-ffi)
@@ -57,9 +50,8 @@
                   ws-edn.client/ClientConfig :retry-base-ms None :retry-max-ms None :retry-jitter None :heartbeat-timeout-ms None :class-mapper $ {}
                   ws-edn.client/ClientCallbacks :on-open (Some on-open) :on-close (Some on-close) :on-error None :on-data $ Some on-data
             , &unit
-          :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
-        'dispatch! $ %{} 'CodeEntry (:doc |)
+        'dispatch! $ %{} 'CodeEntry
           :code $ quote $ defn dispatch! (op)
             match op
               (app.schema/LocalOp action)
@@ -74,9 +66,8 @@
               (app.schema/ServiceOp action)
                 ws-send! $ schema/service-op-to-wire action
             , &unit
-          :examples $ []
           :schema $ quote $ Fn schema/UiOp (-> Unit) (:features :io :js-ffi :state)
-        'load-preview-data! $ %{} 'CodeEntry (:doc |)
+        'load-preview-data! $ %{} 'CodeEntry
           :code $ quote $ defn load-preview-data! ()
             match
               try-js $ let
@@ -101,9 +92,8 @@
                   reset! *preview-data $ []
                   render-app!
                   , &unit
-          :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state) (:async) (:open :decode)
-        'main! $ %{} 'CodeEntry (:doc |)
+        'main! $ %{} 'CodeEntry
           :code $ quote $ defn main! ()
             println "|Running mode:" $ if config/dev? |dev |release
             load-preview-data!
@@ -124,14 +114,12 @@
             println "|App started!"
             js/setTimeout read-from-clipboard! 500
             , &unit
-          :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
-        'mount-target $ %{} 'CodeEntry (:doc |)
+        'mount-target $ %{} 'CodeEntry
           :code $ quote $ def mount-target
             narrow-element $ .unwrap $ query-selector |.app
-          :examples $ []
           :schema $ quote respo.dom/DomElement
-        'on-server-data $ %{} 'CodeEntry (:doc |)
+        'on-server-data $ %{} 'CodeEntry
           :code $ quote $ defn on-server-data (event)
             match event
               (:patch changes)
@@ -151,9 +139,8 @@
                         js/console.error "|Patch failed:" $ twig-patch-error-message err
               (:effect/pong) &unit
             , &unit
-          :examples $ []
           :schema $ quote $ Fn schema/ServerEvent (-> Unit) (:features :io :js-ffi :state)
-        'read-from-clipboard! $ %{} 'CodeEntry (:doc |)
+        'read-from-clipboard! $ %{} 'CodeEntry
           :code $ quote $ defn read-from-clipboard! ()
             match
               calcit.js/js-await $ clipboard-read-text!
@@ -161,9 +148,8 @@
                 respo.controller.client/send-to-component! $ any:box $ app.schema/ClipboardEvent :clipboard/read text
               (:err error) (js/console.warn |Clipboard-read-skipped error)
             , &unit
-          :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state) (:async)
-        'reload! $ %{} 'CodeEntry (:doc |)
+        'reload! $ %{} 'CodeEntry
           :code $ quote $ defn reload! ()
             let
                 show-hud! $ js-cast hud! $ Fn String (JsNullish String) (-> Unit) (:features :js-ffi)
@@ -174,9 +160,8 @@
                 show-hud! |error $ str client-errors &newline server-errors
                 do (show-hud! |inactive |) (clear-cache!) (render-app!) (println "|Code updated.") (show-hud! |ok~ |Ok)
             , &unit
-          :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
-        'render-app! $ %{} 'CodeEntry (:doc |)
+        'render-app! $ %{} 'CodeEntry
           :code $ quote $ defn render-app! ()
             render-with! mount-target
               fn () $ comp-container
@@ -184,9 +169,8 @@
                   assert-type ({}) respo.schema/StateValue
                 , @*store @*preview-data
               , dispatch!
-          :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
-        'simulate-login! $ %{} 'CodeEntry (:doc |)
+        'simulate-login! $ %{} 'CodeEntry
           :code $ quote $ defn simulate-login! ()
             match
               storage-get $ decode-map-as (:storage-key config/site) 'String
@@ -198,29 +182,27 @@
                     (:err _) &unit
               (:none) (println "|Found no storage.")
             , &unit
-          :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns app.client
-          :require
-            respo.core :refer $ render-with! clear-cache! realize-ssr!
-            respo.cursor :refer $ update-states
-            app.comp.container :refer $ comp-container
-            app.schema :as schema
-            app.config :as config
-            ws-edn.client :refer $ ws-connect! ws-send!
-            cumulo-util.core :refer $ on-page-touch visibility-heartbeat
-            |url-parse :default url-parse
-            |bottom-tip :default hud!
-            |./calcit.build-errors :default client-errors
-            |../js-out/calcit.build-errors :default server-errors
-            js-ffi.browser :refer $ query-selector storage-get clipboard-read-text!
-            respo.ffi.browser :refer $ narrow-element
-            js-ffi.contract :as contract
-            recollect.edn-diff :refer $ try-patch-twig-val twig-patch-error-message
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.client $ :require
+          respo.core :refer $ render-with! clear-cache! realize-ssr!
+          respo.cursor :refer $ update-states
+          app.comp.container :refer $ comp-container
+          app.schema :as schema
+          app.config :as config
+          ws-edn.client :refer $ ws-connect! ws-send!
+          cumulo-util.core :refer $ on-page-touch visibility-heartbeat
+          |url-parse :default url-parse
+          |bottom-tip :default hud!
+          |./calcit.build-errors :default client-errors
+          |../js-out/calcit.build-errors :default server-errors
+          js-ffi.browser :refer $ query-selector storage-get clipboard-read-text!
+          respo.ffi.browser :refer $ narrow-element
+          js-ffi.contract :as contract
+          recollect.edn-diff :refer $ try-patch-twig-val twig-patch-error-message
     'app.comp.container $ %{} 'FileEntry
       :defs $ {}
-        'comp-container $ %{} 'CodeEntry (:doc |)
+        'comp-container $ %{} 'CodeEntry
           :code $ quote $ defcomp comp-container (states store preview-data)
             match store
               (:ready store)
@@ -305,12 +287,11 @@
                 comp-preview (>> states :preview) preview-data :connecting
               (:offline)
                 comp-preview (>> states :preview) preview-data :connecting
-          :examples $ []
           :schema $ quote $ Fn respo.schema/StateValue app.schema/ViewState
             List $ Map Tag app.schema/DataValue
             -> respo.schema/Component
             :features :io :state
-        'comp-preview $ %{} 'CodeEntry (:doc |)
+        'comp-preview $ %{} 'CodeEntry
           :code $ quote $ defn comp-preview (states preview-data stage)
             div ({})
               div $ {} $ :style
@@ -320,47 +301,42 @@
                   :background-color $ hsl 0 0 90
                   :margin-top 24
               comp-home states preview-data true None
-          :examples $ []
           :schema $ quote $ Fn respo.schema/States
             List $ Map Tag app.schema/DataValue
             , Tag (-> respo.schema/Element) (:features :io :state)
-        'comp-status-color $ %{} 'CodeEntry (:doc |)
+        'comp-status-color $ %{} 'CodeEntry
           :code $ quote $ defcomp comp-status-color (color)
             div $ {} (:class-name style-status-buble)
               :style $ {} $ :background-color color
-          :examples $ []
           :schema $ quote $ Fn String (-> respo.schema/Component)
-        'style-body $ %{} 'CodeEntry (:doc |)
+        'style-body $ %{} 'CodeEntry
           :code $ quote $ def style-body
             {} $ :padding "|8px 16px"
-          :examples $ []
           :schema $ quote $ Map Tag String
-        'style-status-buble $ %{} 'CodeEntry (:doc |)
+        'style-status-buble $ %{} 'CodeEntry
           :code $ quote $ defstyle style-status-buble
             {} $ |& $ {} (:width 16) (:height 16) (:position :absolute) (:bottom 10) (:left 10) (:border-radius |8px) (:opacity 0.8)
-          :examples $ []
           :schema $ quote String
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns app.comp.container
-          :require
-            respo.util.format :refer $ hsl
-            respo-ui.core :as ui
-            respo-ui.css :as css
-            respo.core :refer $ defcomp <> div span >> button
-            respo.comp.inspect :refer $ comp-inspect
-            respo.comp.space :refer $ =<
-            app.comp.navigation :refer $ comp-navigation
-            app.comp.profile :refer $ comp-profile
-            app.comp.login :refer $ comp-login
-            respo-message.comp.messages :refer $ comp-messages
-            cumulo-reel.comp.reel :refer $ comp-reel
-            app.config :refer $ dev?
-            app.comp.home :refer $ comp-home
-            app.config :as config
-            respo.css :refer $ defstyle
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.comp.container $ :require
+          respo.util.format :refer $ hsl
+          respo-ui.core :as ui
+          respo-ui.css :as css
+          respo.core :refer $ defcomp <> div span >> button
+          respo.comp.inspect :refer $ comp-inspect
+          respo.comp.space :refer $ =<
+          app.comp.navigation :refer $ comp-navigation
+          app.comp.profile :refer $ comp-profile
+          app.comp.login :refer $ comp-login
+          respo-message.comp.messages :refer $ comp-messages
+          cumulo-reel.comp.reel :refer $ comp-reel
+          app.config :refer $ dev?
+          app.comp.home :refer $ comp-home
+          app.config :as config
+          respo.css :refer $ defstyle
     'app.comp.copied $ %{} 'FileEntry
       :defs $ {} $ 'comp-copied
-        %{} 'CodeEntry (:doc |)
+        %{} 'CodeEntry
           :code $ quote $ defcomp comp-copied (states value child)
             let
                 cursor $ match (get states :cursor)
@@ -400,70 +376,60 @@
                     {} $ :style $ {} (:position :absolute) (:top 8) (:left 8) (:background-color :black) (:color :white) (:padding "|0 8px") (:font-size 12)
                     <> |Copied
                   , None
-          :examples $ []
           :schema $ quote $ Fn respo.schema/States String respo.schema/Element (-> respo.schema/Component) (:features :js-ffi)
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns app.comp.copied
-          :require
-            hsl.core :refer $ hsl
-            respo-ui.core :as ui
-            respo.core :refer $ defcomp list-> >> <> div button textarea span
-            respo.comp.space :refer $ =<
-            |copy-text-to-clipboard :default copy!
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.comp.copied $ :require
+          hsl.core :refer $ hsl
+          respo-ui.core :as ui
+          respo.core :refer $ defcomp list-> >> <> div button textarea span
+          respo.comp.space :refer $ =<
+          |copy-text-to-clipboard :default copy!
     'app.comp.home $ %{} 'FileEntry
       :defs $ {}
-        'AnchorElement $ %{} 'CodeEntry (:doc |)
+        'AnchorElement $ %{} 'CodeEntry
           :code $ quote $ deftrait AnchorElement (:href 'String) (:download 'String)
             .set-attribute! $ Fn AnchorElement String String $ -> Unit
             .click! $ Fn AnchorElement $ -> Unit
             .remove! $ Fn AnchorElement $ -> Unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
             :names $ {} (:click! |click) (:remove! |remove) (:set-attribute! |setAttribute)
           :schema $ quote Trait
-        'ClipboardData $ %{} 'CodeEntry (:doc |)
+        'ClipboardData $ %{} 'CodeEntry
           :code $ quote $ deftrait ClipboardData (:files 'app.comp.upload/FileList)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object)
           :schema $ quote Trait
-        'ClipboardEvent $ %{} 'CodeEntry (:doc |)
+        'ClipboardEvent $ %{} 'CodeEntry
           :code $ quote $ deftrait ClipboardEvent (:clipboardData 'app.comp.home/ClipboardData)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object)
           :schema $ quote Trait
-        'DataTransferHost $ %{} 'CodeEntry (:doc |)
+        'DataTransferHost $ %{} 'CodeEntry
           :code $ quote $ deftrait DataTransferHost (:items 'app.comp.home/DataTransferItemListHost)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'DataTransferItemHost $ %{} 'CodeEntry (:doc |)
+        'DataTransferItemHost $ %{} 'CodeEntry
           :code $ quote $ deftrait DataTransferItemHost
             .get-as-file $ Fn app.comp.home/DataTransferItemHost $ -> (JsNullish app.comp.upload/FileItem)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
             :names $ {} $ :get-as-file |getAsFile
           :schema $ quote Trait
-        'DataTransferItemListHost $ %{} 'CodeEntry (:doc |)
+        'DataTransferItemListHost $ %{} 'CodeEntry
           :code $ quote $ deftrait DataTransferItemListHost (:length 'Number)
             .item $ Fn app.comp.home/DataTransferItemListHost Number $ -> (JsNullish app.comp.home/DataTransferItemHost)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
-        'DragEventHost $ %{} 'CodeEntry (:doc |)
+        'DragEventHost $ %{} 'CodeEntry
           :code $ quote $ deftrait DragEventHost (:data-transfer 'app.comp.home/DataTransferHost)
             .prevent-default! $ Fn app.comp.home/DragEventHost $ -> Unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
             :names $ {} (:data-transfer |dataTransfer) (:prevent-default! |preventDefault)
           :schema $ quote Trait
-        'as-snippets $ %{} 'CodeEntry (:doc |)
+        'as-snippets $ %{} 'CodeEntry
           :code $ quote $ defn as-snippets (value)
             decode-map-as value $ List $ Map Tag app.schema/DataValue
-          :examples $ []
           :schema $ quote $ Fn Input
             -> $ List $ Map Tag schema/DataValue
             :generics Input
-        'comp-box $ %{} 'CodeEntry (:doc |)
+        'comp-box $ %{} 'CodeEntry
           :code $ quote $ defcomp comp-box (states user)
             let
                 cursor $ match (get states :cursor)
@@ -597,9 +563,8 @@
                             , &unit
                         <> |Send
                   .render confirm-plugin
-          :examples $ []
           :schema $ quote $ Fn respo.schema/States (Map Tag schema/DataValue) (-> respo.schema/Component) (:features :io :js-ffi :state)
-        'comp-home $ %{} 'CodeEntry (:doc |)
+        'comp-home $ %{} 'CodeEntry
           :code $ quote $ defcomp comp-home (states snippets show-all? user)
             div
               {}
@@ -668,14 +633,13 @@
                       d! $ app.schema/RemoteOp :session/show-all
                       , &unit
                 , None
-          :examples $ []
           :schema $ quote $ Fn respo.schema/States
             List $ Map Tag schema/DataValue
             , Bool
               Option $ Map Tag schema/DataValue
               -> respo.schema/Component
               :features :io :js-ffi :state
-        'comp-snippet $ %{} 'CodeEntry (:doc |)
+        'comp-snippet $ %{} 'CodeEntry
           :code $ quote $ defcomp comp-snippet (states k snippet)
             let
                 content $ decode-map-as
@@ -750,9 +714,8 @@
                       , &unit
                   comp-i :trash-2 14 $ hsl 0 80 50
                 .render remove-plugin
-          :examples $ []
           :schema $ quote $ Fn respo.schema/States respo.schema/CoordKey (Map Tag schema/DataValue) (-> respo.schema/Component) (:features :io :js-ffi :state)
-        'copy-to-clipboard $ %{} 'CodeEntry (:doc |)
+        'copy-to-clipboard $ %{} 'CodeEntry
           :code $ quote $ defn copy-to-clipboard (url) (fn-type Async)
             let
                 blob $ calcit.js/js-await $ .!blob
@@ -764,9 +727,8 @@
                   calcit.js/aset obj (.-type blob) blob
                   , obj
               println "|copied blob"
-          :examples $ []
           :schema $ quote $ Fn String (-> Unit) (:features :io :js-ffi) (:async)
-        'download-image! $ %{} 'CodeEntry (:doc |)
+        'download-image! $ %{} 'CodeEntry
           :code $ quote $ defn download-image! (url) (fn-type Async)
             let
                 url $ decode-map-as url 'String
@@ -785,26 +747,22 @@
               .click! a-el
               .remove! a-el
             , &unit
-          :examples $ []
           :schema $ quote $ Fn String (-> Unit) (:features :js-ffi) (:async)
-        'img-url? $ %{} 'CodeEntry (:doc |)
+        'img-url? $ %{} 'CodeEntry
           :code $ quote $ defn img-url? (url)
             or (ends-with? url |.png) (ends-with? url |.jpg) (ends-with? url |.jpeg) (ends-with? url |.webp)
-          :examples $ []
           :schema $ quote $ Fn String (-> Bool)
-        'style-all-tag $ %{} 'CodeEntry (:doc |)
+        'style-all-tag $ %{} 'CodeEntry
           :code $ quote $ defstyle style-all-tag
             {} $ |& $ {} (:width 120) (:background-color :white) (:font-family ui/font-fancy) (:text-align :center)
               :border $ str "|1px solid " $ hsl 0 0 90
               :cursor :pointer
-          :examples $ []
           :schema $ quote String
-        'style-grid-list $ %{} 'CodeEntry (:doc |)
+        'style-grid-list $ %{} 'CodeEntry
           :code $ quote $ defstyle style-grid-list
             {} $ |& $ {} (:display :grid) (:grid-template-columns "|repeat(auto-fit, minmax(360px, 1fr))") (:gap 12)
-          :examples $ []
           :schema $ quote String
-        'style-link-mark $ %{} 'CodeEntry (:doc |)
+        'style-link-mark $ %{} 'CodeEntry
           :code $ quote $ defstyle style-link-mark
             {}
               |& $ {} (:position :absolute) (:bottom 8) (:width 28) (:height 28) (:cursor :pointer) (:border-radius |20px) (:transition-duration |230ms) (:line-height 1)
@@ -816,14 +774,12 @@
                 {} $ :opacity 1
               "|& i" $ {} (:transition-duration |300ms) (:transform "|scale(1)")
               "|&:active i" $ {} (:transition-duration |0ms) (:transform "|scale(1.2)")
-          :examples $ []
           :schema $ quote String
-        'style-remove $ %{} 'CodeEntry (:doc |)
+        'style-remove $ %{} 'CodeEntry
           :code $ quote $ defstyle style-remove
             {} $ |& $ {} (:right 8)
-          :examples $ []
           :schema $ quote String
-        'style-snippet $ %{} 'CodeEntry (:doc |)
+        'style-snippet $ %{} 'CodeEntry
           :code $ quote $ defstyle style-snippet
             {}
               |& $ {} (:margin-bottom 8) (:max-width |100%) (:position :relative) (:background-repeat :no-repeat) (:background-size :contain) (:min-height |160px) (:border-radius |6px) (:background-position :center)
@@ -833,41 +789,37 @@
               |&:hover $ {}
                 :box-shadow $ str "|1px 1px 6px " $ hsl 0 0 0 (Some 0.4)
                 :background-size :cover
-          :examples $ []
           :schema $ quote String
-        'style-snippet-content $ %{} 'CodeEntry (:doc |)
+        'style-snippet-content $ %{} 'CodeEntry
           :code $ quote $ defstyle style-snippet-content
             {} $ |& $ {} (:font-family ui/font-code) (:min-height 80) (:margin 0) (:white-space :pre-wrap) (:word-break :break-all) (:padding 16) (:max-height |50vh) (:max-width |100%) (:overflow :auto) (:line-height |21px) (:height |100%)
-          :examples $ []
           :schema $ quote String
-        'style-snippet-span $ %{} 'CodeEntry (:doc |)
+        'style-snippet-span $ %{} 'CodeEntry
           :code $ quote $ defstyle style-snippet-span
             {}
               |& $ {} (:opacity 0.5) (:transition-duration |240ms)
               (str |. style-snippet "|:hover &")
                 {} (:opacity 1)
                   :background-color $ hsl 0 0 100 $ Some 0.9
-          :examples $ []
           :schema $ quote String
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns app.comp.home
-          :require
-            respo-ui.core :refer $ hsl
-            respo-ui.css :as css
-            respo.css :refer $ defstyle
-            app.schema :as schema
-            respo-ui.core :as ui
-            respo.core :refer $ defcomp list-> >> button <> span textarea pre div a input
-            respo.comp.space :refer $ =<
-            app.comp.copied :refer $ comp-copied
-            app.style :as style
-            feather.core :refer $ comp-i
-            app.comp.upload :refer $ upload-file!
-            js-ffi.browser :refer $ clipboard-read-text!
-            respo-alerts.core :refer $ use-confirm-with
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.comp.home $ :require
+          respo-ui.core :refer $ hsl
+          respo-ui.css :as css
+          respo.css :refer $ defstyle
+          app.schema :as schema
+          respo-ui.core :as ui
+          respo.core :refer $ defcomp list-> >> button <> span textarea pre div a input
+          respo.comp.space :refer $ =<
+          app.comp.copied :refer $ comp-copied
+          app.style :as style
+          feather.core :refer $ comp-i
+          app.comp.upload :refer $ upload-file!
+          js-ffi.browser :refer $ clipboard-read-text!
+          respo-alerts.core :refer $ use-confirm-with
     'app.comp.login $ %{} 'FileEntry
       :defs $ {}
-        'comp-login $ %{} 'CodeEntry (:doc |)
+        'comp-login $ %{} 'CodeEntry
           :code $ quote $ defcomp comp-login (states)
             let
                 cursor $ match (get states :cursor)
@@ -926,14 +878,12 @@
                         .unwrap-or (get state :username) |
                         .unwrap-or (get state :password) |
                         , false
-          :examples $ []
           :schema $ quote $ Fn respo.schema/States (-> respo.schema/Component)
-        'initial-state $ %{} 'CodeEntry (:doc |)
+        'initial-state $ %{} 'CodeEntry
           :code $ quote $ def initial-state
             {} (:username |) (:password |)
-          :examples $ []
           :schema $ quote $ Map Tag String
-        'on-submit $ %{} 'CodeEntry (:doc |)
+        'on-submit $ %{} 'CodeEntry
           :code $ quote $ defn on-submit (username password signup?)
             fn (e dispatch!)
               dispatch! $ if signup?
@@ -943,29 +893,27 @@
                 decode-map-as (:storage-key config/site) 'String
                 format-cirru-edn $ [] username password
               , &unit
-          :examples $ []
           :schema $ quote $ Fn String String Bool
             -> $ Fn respo.schema/RespoEvent
               Fn schema/RemoteOp $ -> Unit
               -> Unit
               :features :js-ffi
             :features :js-ffi
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns app.comp.login
-          :require
-            respo.core :refer $ defcomp <> div input button span
-            respo.comp.space :refer $ =<
-            respo.comp.inspect :refer $ comp-inspect
-            respo-ui.core :as ui
-            app.schema :as schema
-            app.style :as style
-            app.config :as config
-            respo.css :refer $ defstyle
-            respo-ui.css :as css
-            js-ffi.browser :refer $ storage-set!
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.comp.login $ :require
+          respo.core :refer $ defcomp <> div input button span
+          respo.comp.space :refer $ =<
+          respo.comp.inspect :refer $ comp-inspect
+          respo-ui.core :as ui
+          app.schema :as schema
+          app.style :as style
+          app.config :as config
+          respo.css :refer $ defstyle
+          respo-ui.css :as css
+          js-ffi.browser :refer $ storage-set!
     'app.comp.navigation $ %{} 'FileEntry
       :defs $ {}
-        'comp-navigation $ %{} 'CodeEntry (:doc |)
+        'comp-navigation $ %{} 'CodeEntry
           :code $ quote $ defcomp comp-navigation (states user logged-in? count-members offline?)
             div
               {}
@@ -1003,30 +951,27 @@
                 <> $ if logged-in? |Me |Guest
                 respo.comp.space/space-x 8
                 <> $ str count-members
-          :examples $ []
           :schema $ quote $ Fn respo.schema/States (Map Tag app.schema/DataValue) Bool Number Bool (-> respo.schema/Component)
-        'style-nav $ %{} 'CodeEntry (:doc |)
+        'style-nav $ %{} 'CodeEntry
           :code $ quote $ defstyle style-nav
             {} $ |& $ {} (:justify-content :space-between) (:padding "|0px 16px") (:font-size 16) (:font-family ui/font-fancy)
               :background-color $ :theme config/site
               :color :white
               :z-index 100
-          :examples $ []
           :schema $ quote String
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns app.comp.navigation
-          :require
-            hsl.core :refer $ hsl
-            respo-ui.core :as ui
-            respo-ui.css :as css
-            respo.comp.space :refer $ =<
-            respo.core :refer $ defcomp >> <> span div
-            app.config :as config
-            app.comp.upload :refer $ comp-file-upload
-            respo.css :refer $ defstyle
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.comp.navigation $ :require
+          hsl.core :refer $ hsl
+          respo-ui.core :as ui
+          respo-ui.css :as css
+          respo.comp.space :refer $ =<
+          respo.core :refer $ defcomp >> <> span div
+          app.config :as config
+          app.comp.upload :refer $ comp-file-upload
+          respo.css :refer $ defstyle
     'app.comp.profile $ %{} 'FileEntry
       :defs $ {} $ 'comp-profile
-        %{} 'CodeEntry (:doc |)
+        %{} 'CodeEntry
           :code $ quote $ defcomp comp-profile (user members)
             div
               {} $ :style $ merge ui/flex
@@ -1070,61 +1015,52 @@
                       storage-remove! $ decode-map-as (:storage-key config/site) 'String
                       , &unit
                   <> "|Log out"
-          :examples $ []
           :schema $ quote $ Fn (Map Tag app.schema/DataValue) (Map Number String) (-> respo.schema/Component) (:features :js-ffi)
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns app.comp.profile
-          :require
-            respo-ui.core :refer $ hsl
-            app.config :as config
-            respo-ui.core :as ui
-            respo.core :refer $ defcomp list-> <> span div a
-            respo.comp.space :refer $ =<
-            js-ffi.browser :refer $ storage-remove!
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.comp.profile $ :require
+          respo-ui.core :refer $ hsl
+          app.config :as config
+          respo-ui.core :as ui
+          respo.core :refer $ defcomp list-> <> span div a
+          respo.comp.space :refer $ =<
+          js-ffi.browser :refer $ storage-remove!
     'app.comp.upload $ %{} 'FileEntry
       :defs $ {}
-        'AxiosClient $ %{} 'CodeEntry (:doc |)
+        'AxiosClient $ %{} 'CodeEntry
           :code $ quote $ deftrait AxiosClient
             :post $ Fn String String Dynamic $ -> Dynamic
             :put $ Fn String Dynamic Dynamic $ -> Dynamic
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object)
           :schema $ quote Trait
-        'FileItem $ %{} 'CodeEntry (:doc |)
+        'FileItem $ %{} 'CodeEntry
           :code $ quote $ deftrait FileItem (:name 'String) (:size 'Number)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object)
           :schema $ quote Trait
-        'FileList $ %{} 'CodeEntry (:doc |)
+        'FileList $ %{} 'CodeEntry
           :code $ quote $ deftrait FileList (:length 'Number)
             .item $ Fn app.comp.upload/FileList Number $ -> (JsNullish app.comp.upload/FileItem)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object)
           :schema $ quote Trait
-        'InputElement $ %{} 'CodeEntry (:doc |)
+        'InputElement $ %{} 'CodeEntry
           :code $ quote $ deftrait InputElement (:files 'app.comp.upload/FileList) (:value 'String)
             .click $ Fn app.comp.upload/InputElement $ -> Unit
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object)
           :schema $ quote Trait
-        'InputEvent $ %{} 'CodeEntry (:doc |)
+        'InputEvent $ %{} 'CodeEntry
           :code $ quote $ deftrait InputEvent (:target 'app.comp.upload/InputElement)
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object)
           :schema $ quote Trait
-        'MimeClient $ %{} 'CodeEntry (:doc |)
+        'MimeClient $ %{} 'CodeEntry
           :code $ quote $ deftrait MimeClient
             :getType $ Fn String $ -> String
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object)
           :schema $ quote Trait
-        'UploadProgressEvent $ %{} 'CodeEntry (:doc |)
+        'UploadProgressEvent $ %{} 'CodeEntry
           :code $ quote $ deftrait UploadProgressEvent (:loaded Number)
             :total $ JsNullish Number
-          :examples $ []
           :ffi $ {} (:backend :js) (:kind :external-object)
           :schema $ quote Trait
-        'comp-file-upload $ %{} 'CodeEntry (:doc |)
+        'comp-file-upload $ %{} 'CodeEntry
           :code $ quote $ defcomp comp-file-upload (states user)
             let
                 cursor $ match (get states :cursor)
@@ -1191,7 +1127,6 @@
                       .round $ * 100 up
                       , |%
                   span $ {}
-          :examples $ []
           :schema $ quote $ Fn respo.schema/States (Map Tag schema/DataValue) (-> respo.schema/Component) (:features :js-ffi)
         'decorate-name $ %{} 'CodeEntry
           :doc "|`paste` event uses default name `image.png` as the file name, need to overwrite that.\n\nalso spaces in filekey causes problems of inline CSS, need to replace that."
@@ -1203,14 +1138,12 @@
               &str:replace
                 &str:replace (&str:replace img-name "| " |-) "|)" |_bo_
                 , "|(" |_bc_
-          :examples $ []
           :schema $ quote $ Fn String (-> String)
-        'style-hidden-input $ %{} 'CodeEntry (:doc |)
+        'style-hidden-input $ %{} 'CodeEntry
           :code $ quote $ defstyle style-hidden-input
             {} $ |& $ {} (:display :none)
-          :examples $ []
           :schema $ quote String
-        'upload-file! $ %{} 'CodeEntry (:doc |)
+        'upload-file! $ %{} 'CodeEntry
           :code $ quote $ defn upload-file! (file user d! mutate!)
             let
                 client $ js-cast upload-client 'app.comp.upload/AxiosClient
@@ -1254,94 +1187,81 @@
                 decode-map-as :file 'Tag
               mutate! None
             , &unit
-          :examples $ []
           :schema $ quote $ Fn FileItem (Map Tag schema/DataValue)
             Fn schema/RemoteOp $ -> Unit
             Fn (Option Number) (-> Unit) (:features :js-ffi)
             -> Unit
             :features :js-ffi
             :async
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns app.comp.upload
-          :require
-            respo-ui.core :refer $ hsl
-            respo-ui.css :as css
-            respo.css :refer $ defstyle
-            app.schema :as schema
-            respo-ui.core :as ui
-            respo.core :refer $ defcomp list-> >> button <> span textarea pre div a input
-            respo.comp.space :refer $ =<
-            app.comp.copied :refer $ comp-copied
-            app.style :as style
-            respo-alerts.core :refer $ use-confirm
-            feather.core :refer $ comp-i
-            |mime :default mime
-            js-ffi.shared :refer $ date-now-snapshot
-            |../lib/upload-client.mjs :default upload-client
-            |../lib/md5.mjs :refer $ load_md5
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.comp.upload $ :require
+          respo-ui.core :refer $ hsl
+          respo-ui.css :as css
+          respo.css :refer $ defstyle
+          app.schema :as schema
+          respo-ui.core :as ui
+          respo.core :refer $ defcomp list-> >> button <> span textarea pre div a input
+          respo.comp.space :refer $ =<
+          app.comp.copied :refer $ comp-copied
+          app.style :as style
+          respo-alerts.core :refer $ use-confirm
+          feather.core :refer $ comp-i
+          |mime :default mime
+          js-ffi.shared :refer $ date-now-snapshot
+          |../lib/upload-client.mjs :default upload-client
+          |../lib/md5.mjs :refer $ load_md5
     'app.config $ %{} 'FileEntry
       :defs $ {}
-        'SiteConfig $ %{} 'CodeEntry (:doc |)
+        'SiteConfig $ %{} 'CodeEntry
           :code $ quote $ defstruct SiteConfig (:port Number) (:http-port Number) (:title String) (:icon String) (:theme String) (:storage-key String) (:storage-file String)
-          :examples $ []
           :schema $ quote StructDef
-        'dev? $ %{} 'CodeEntry (:doc |)
+        'dev? $ %{} 'CodeEntry
           :code $ quote $ def dev?
             let
                 mode $ .unwrap-or (get-env |mode) |release
               = mode |dev
-          :examples $ []
           :schema $ quote Bool
-        'site $ %{} 'CodeEntry (:doc |)
+        'site $ %{} 'CodeEntry
           :code $ quote $ def site
             SiteConfig :port 11006 :http-port 11030 :title |Copyboard :icon |http://cdn.tiye.me/logo/copyboard.png :theme |#ECCE32 :storage-key |copyboard :storage-file |storage.cirru
-          :examples $ []
           :schema $ quote SiteConfig
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns app.config
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.config
     'app.schema $ %{} 'FileEntry
       :defs $ {}
         'ClipboardEvent $ %{} 'CodeEntry
           :doc "|Local Copyboard event delivered through the shared Respo listener bus."
           :code $ quote $ defenum ClipboardEvent (:clipboard/read String)
-          :examples $ []
           :schema $ quote EnumDef
-        'ConfigValue $ %{} 'CodeEntry (:doc |)
+        'ConfigValue $ %{} 'CodeEntry
           :code $ quote $ defunion ConfigValue String Number
-          :examples $ []
           :schema $ quote UnionDef
-        'ConnectionOp $ %{} 'CodeEntry (:doc |)
+        'ConnectionOp $ %{} 'CodeEntry
           :code $ quote $ defenum ConnectionOp (:session/connect) (:session/disconnect)
-          :examples $ []
           :schema $ quote EnumDef
-        'Credentials $ %{} 'CodeEntry (:doc |)
+        'Credentials $ %{} 'CodeEntry
           :code $ quote $ defstruct Credentials (:username String) (:password String)
-          :examples $ []
           :schema $ quote StructDef
-        'DataValue $ %{} 'CodeEntry (:doc |)
+        'DataValue $ %{} 'CodeEntry
           :code $ quote $ defunion DataValue Bool Number String Tag (Option app.schema/DataValue) (List app.schema/DataValue) (Map app.schema/DataValue app.schema/DataValue)
-          :examples $ []
           :schema $ quote UnionDef
-        'LocalOp $ %{} 'CodeEntry (:doc |)
+        'LocalOp $ %{} 'CodeEntry
           :code $ quote $ defenum LocalOp
             :states (List respo.schema/CoordKey) respo.schema/StateValue
             :effect/connect
-          :examples $ []
           :schema $ quote EnumDef
-        'RecordOp $ %{} 'CodeEntry (:doc |)
+        'RecordOp $ %{} 'CodeEntry
           :code $ quote $ defunion RecordOp app.schema/RemoteOp app.schema/ConnectionOp
-          :examples $ []
           :schema $ quote UnionDef
-        'RemoteOp $ %{} 'CodeEntry (:doc |)
+        'RemoteOp $ %{} 'CodeEntry
           :code $ quote $ defenum RemoteOp (:user/log-in app.schema/Credentials) (:user/sign-up app.schema/Credentials) (:user/log-out) (:session/remove-message String)
             :router/change $ Map Tag app.schema/DataValue
             :snippet/create String
             :snippet/create-file String Tag
             :snippet/remove-one String
             :session/show-all
-          :examples $ []
           :schema $ quote EnumDef
-        'RemoteWireOp $ %{} 'CodeEntry (:doc |)
+        'RemoteWireOp $ %{} 'CodeEntry
           :code $ quote $ defenum RemoteWireOp
             :user/log-in $ List String
             :user/sign-up $ List String
@@ -1352,40 +1272,32 @@
             :snippet/create-file String Tag
             :snippet/remove-one String
             :session/show-all
-          :examples $ []
           :schema $ quote EnumDef
-        'ServerEvent $ %{} 'CodeEntry (:doc |)
+        'ServerEvent $ %{} 'CodeEntry
           :code $ quote $ defenum ServerEvent (:effect/pong)
             :patch $ List recollect.edn-diff/TwigChange
-          :examples $ []
           :schema $ quote EnumDef
-        'ServerOp $ %{} 'CodeEntry (:doc |)
+        'ServerOp $ %{} 'CodeEntry
           :code $ quote $ defunion ServerOp app.schema/RemoteOp app.schema/ConnectionOp app.schema/ServiceOp
-          :examples $ []
           :schema $ quote UnionDef
-        'ServiceOp $ %{} 'CodeEntry (:doc |)
+        'ServiceOp $ %{} 'CodeEntry
           :code $ quote $ defenum ServiceOp (:effect/persist) (:effect/ping) (:reel/reset) (:reel/merge)
-          :examples $ []
           :schema $ quote EnumDef
-        'UiOp $ %{} 'CodeEntry (:doc |)
+        'UiOp $ %{} 'CodeEntry
           :code $ quote $ defunion UiOp app.schema/LocalOp app.schema/RemoteOp app.schema/ServiceOp
-          :examples $ []
           :schema $ quote UnionDef
-        'ViewState $ %{} 'CodeEntry (:doc |)
+        'ViewState $ %{} 'CodeEntry
           :code $ quote $ defenum ViewState (:initial) (:offline)
             :ready $ Map Tag app.schema/DataValue
-          :examples $ []
           :schema $ quote EnumDef
-        'box-name $ %{} 'CodeEntry (:doc |)
+        'box-name $ %{} 'CodeEntry
           :code $ quote $ def box-name |submit-box
-          :examples $ []
           :schema $ quote String
-        'configs $ %{} 'CodeEntry (:doc |)
+        'configs $ %{} 'CodeEntry
           :code $ quote $ def configs
             {} (:storage-key |workflow-storage) (:port 11006)
-          :examples $ []
           :schema $ quote $ Map Tag ConfigValue
-        'data-value->twig-key $ %{} 'CodeEntry (:doc |)
+        'data-value->twig-key $ %{} 'CodeEntry
           :code $ quote $ defn data-value->twig-key (k)
             match k
               (Tag t)
@@ -1393,9 +1305,8 @@
               (String s) (recollect.edn-diff/TwigKey :string s)
               (Number n) (recollect.edn-diff/TwigKey :number n)
               _ $ recollect.edn-diff/TwigKey :string $ format-cirru-edn k
-          :examples $ []
           :schema $ quote $ Fn DataValue (-> recollect.edn-diff/TwigKey)
-        'data-value->twig-val $ %{} 'CodeEntry (:doc |)
+        'data-value->twig-val $ %{} 'CodeEntry
           :code $ quote $ defn data-value->twig-val (v)
             match v
               (Bool b) (recollect.edn-diff/TwigVal :bool b)
@@ -1416,18 +1327,16 @@
                     recollect.edn-diff/TwigEntry :key
                       data-value->twig-key $ nth pair 0
                       , :val $ data-value->twig-val $ nth pair 1
-          :examples $ []
           :schema $ quote $ Fn DataValue (-> recollect.edn-diff/TwigVal)
-        'database $ %{} 'CodeEntry (:doc |)
+        'database $ %{} 'CodeEntry
           :code $ quote $ def database
             {}
               :sessions $ {}
               :users $ {}
               :count 0
               :snippets $ []
-          :examples $ []
           :schema $ quote $ Map Tag DataValue
-        'decode-credentials $ %{} 'CodeEntry (:doc |)
+        'decode-credentials $ %{} 'CodeEntry
           :code $ quote $ defn decode-credentials (raw signup?)
             let
                 values $ decode-map-as raw $ List String
@@ -1438,9 +1347,8 @@
                 , :password $ if signup?
                   .unwrap-or (.get values 1) |unknown
                   .unwrap $ .get values 1
-          :examples $ []
           :schema $ quote $ Fn Input Bool (-> Credentials) (:generics Input)
-        'decode-server-event $ %{} 'CodeEntry (:doc |)
+        'decode-server-event $ %{} 'CodeEntry
           :code $ quote $ defn decode-server-event (raw)
             match raw
               (:list items)
@@ -1469,7 +1377,6 @@
                       _ $ raise "|Invalid Copyboard server event"
                     raise "|Invalid Copyboard server event"
               _ $ raise "|Invalid Copyboard server event"
-          :examples $ []
           :schema $ quote $ Fn EdnValue (-> ServerEvent)
           :tests $ [] $ %{} 'TestEntry (:name |server-wire-restores-local-events)
             :code $ quote $ do
@@ -1483,7 +1390,7 @@
                 assert=
                   ServerEvent :patch $ [] expected
                   decode-server-event wire
-        'decode-server-op $ %{} 'CodeEntry (:doc |)
+        'decode-server-op $ %{} 'CodeEntry
           :code $ quote $ defn decode-server-op (raw)
             if (enum? raw)
               match raw
@@ -1530,12 +1437,11 @@
                   Some $ app.schema/ConnectionOp :session/disconnect
                 _ None
               , None
-          :examples $ []
           :schema $ quote $ Fn Input
             -> $ Option ServerOp
             :generics Input
             :open :decode
-        'edn->data-value $ %{} 'CodeEntry (:doc |)
+        'edn->data-value $ %{} 'CodeEntry
           :code $ quote $ defn edn->data-value (v)
             match v
               (:nil) None
@@ -1554,9 +1460,8 @@
                     assoc acc
                       edn->data-value $ nth pair 0
                       edn->data-value $ nth pair 1
-          :examples $ []
           :schema $ quote $ Fn EdnValue (-> DataValue)
-        'edn->tag-map $ %{} 'CodeEntry (:doc |)
+        'edn->tag-map $ %{} 'CodeEntry
           :code $ quote $ defn edn->tag-map (v)
             match v
               (:map entries)
@@ -1569,15 +1474,13 @@
                           edn->data-value $ nth pair 1
                       _ acc
               _ $ assert-type ({}) (Map Tag DataValue)
-          :examples $ []
           :schema $ quote $ Fn EdnValue
             -> $ Map Tag DataValue
-        'notification $ %{} 'CodeEntry (:doc |)
+        'notification $ %{} 'CodeEntry
           :code $ quote $ def notification
             {} (:id None) (:kind None) (:text None)
-          :examples $ []
           :schema $ quote $ Map Tag (Option String)
-        'parse-server-op $ %{} 'CodeEntry (:doc |)
+        'parse-server-op $ %{} 'CodeEntry
           :code $ quote $ defn parse-server-op (raw)
             let
                 trimmed $ trim raw
@@ -1693,10 +1596,9 @@
                               |session/disconnect $ Some $ app.schema/ConnectionOp :session/disconnect
                               name None
                     _ None
-          :examples $ []
           :schema $ quote $ Fn String
             -> $ Option ServerOp
-        'remote-op-to-wire $ %{} 'CodeEntry (:doc |)
+        'remote-op-to-wire $ %{} 'CodeEntry
           :code $ quote $ defn remote-op-to-wire (op)
             match op
               (:user/log-in credentials)
@@ -1711,46 +1613,40 @@
               (:snippet/create-file value other) (RemoteWireOp :snippet/create-file value other)
               (:snippet/remove-one value) (RemoteWireOp :snippet/remove-one value)
               (:session/show-all) (RemoteWireOp :session/show-all)
-          :examples $ []
           :schema $ quote $ Fn RemoteOp (-> RemoteWireOp)
-        'router $ %{} 'CodeEntry (:doc |)
+        'router $ %{} 'CodeEntry
           :code $ quote $ def router
             {} (:name None) (:title None)
               :data $ {}
               :router None
-          :examples $ []
           :schema $ quote $ Map Tag DataValue
-        'service-op-to-wire $ %{} 'CodeEntry (:doc |)
+        'service-op-to-wire $ %{} 'CodeEntry
           :code $ quote $ defn service-op-to-wire (op)
             match op
               (:effect/ping) (ServiceOp :effect/ping)
               (:effect/persist) (ServiceOp :effect/persist)
               (:reel/reset) (ServiceOp :reel/reset)
               (:reel/merge) (ServiceOp :reel/merge)
-          :examples $ []
           :schema $ quote $ Fn ServiceOp (-> ServiceOp)
-        'session $ %{} 'CodeEntry (:doc |)
+        'session $ %{} 'CodeEntry
           :code $ quote $ def session
             {} (:user-id None) (:id None) (:nickname None)
               :router $ {} (:name :home) (:data None) (:router None)
               :messages $ {}
               :show-all? false
-          :examples $ []
           :schema $ quote $ Map Tag DataValue
-        'snippet $ %{} 'CodeEntry (:doc |)
+        'snippet $ %{} 'CodeEntry
           :code $ quote $ def snippet
             {} (:id None) (:content |) (:time 0) (:author-id None) (:type :text)
-          :examples $ []
           :schema $ quote $ Map Tag DataValue
-        'twig-key->data-value $ %{} 'CodeEntry (:doc |)
+        'twig-key->data-value $ %{} 'CodeEntry
           :code $ quote $ defn twig-key->data-value (k)
             match k
               (:tag t) (to-tag t)
               (:string s) s
               (:number n) n
-          :examples $ []
           :schema $ quote $ Fn recollect.edn-diff/TwigKey (-> DataValue)
-        'twig-val->data-value $ %{} 'CodeEntry (:doc |)
+        'twig-val->data-value $ %{} 'CodeEntry
           :code $ quote $ defn twig-val->data-value (v)
             match v
               (:nil) None
@@ -1766,9 +1662,8 @@
                     assoc acc
                       twig-key->data-value $ :key entry
                       twig-val->data-value $ :val entry
-          :examples $ []
           :schema $ quote $ Fn recollect.edn-diff/TwigVal (-> DataValue)
-        'twig-val->tag-map $ %{} 'CodeEntry (:doc |)
+        'twig-val->tag-map $ %{} 'CodeEntry
           :code $ quote $ defn twig-val->tag-map (v)
             match v
               (:map entries)
@@ -1781,10 +1676,9 @@
                           twig-val->data-value $ :val entry
                       _ acc
               _ $ assert-type ({}) (Map Tag DataValue)
-          :examples $ []
           :schema $ quote $ Fn recollect.edn-diff/TwigVal
             -> $ Map Tag DataValue
-        'update-session $ %{} 'CodeEntry (:doc |)
+        'update-session $ %{} 'CodeEntry
           :code $ quote $ defn update-session (db sid f)
             let
                 sessions $ decode-map-as
@@ -1793,25 +1687,22 @@
                 current $ .unwrap-or (get sessions sid) ({})
                 next-session $ f current
               assoc db :sessions $ assoc sessions sid next-session
-          :examples $ []
           :schema $ quote $ Fn (Map Tag DataValue) Number
             Fn (Map Tag DataValue)
               -> $ Map Tag DataValue
             -> $ Map Tag DataValue
-        'user $ %{} 'CodeEntry (:doc |)
+        'user $ %{} 'CodeEntry
           :code $ quote $ def user
             {} (:name None) (:id None) (:nickname None) (:avatar None) (:password None) (:token None)
-          :examples $ []
           :schema $ quote $ Map Tag (Option String)
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns app.schema
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.schema
     'app.server $ %{} 'FileEntry
       :defs $ {}
-        '*client-caches $ %{} 'CodeEntry (:doc |)
+        '*client-caches $ %{} 'CodeEntry
           :code $ quote $ defref *client-caches ({})
-          :examples $ []
           :schema $ quote $ Ref (Map Number recollect.edn-diff/TwigVal)
-        '*initial-db $ %{} 'CodeEntry (:doc |)
+        '*initial-db $ %{} 'CodeEntry
           :code $ quote $ defref *initial-db
             if
               path-exists? $ dbg storage-file
@@ -1822,31 +1713,26 @@
                   (:err detail)
                     raise $ str "|Failed to parse storage.cirru: " detail
               do (println "|Found no data") schema/database
-          :examples $ []
           :schema $ quote $ Ref (Map Tag schema/DataValue)
-        '*reader-reel $ %{} 'CodeEntry (:doc |)
+        '*reader-reel $ %{} 'CodeEntry
           :code $ quote $ defref *reader-reel @*reel
-          :examples $ []
           :schema $ quote $ Ref
             cumulo-reel.core/ReelState $ Map Tag schema/DataValue
-        '*reel $ %{} 'CodeEntry (:doc |)
+        '*reel $ %{} 'CodeEntry
           :code $ quote $ defref *reel
             cumulo-reel.core/ReelState :base @*initial-db :db @*initial-db :records ([]) :merged? false
-          :examples $ []
           :schema $ quote $ Ref
             cumulo-reel.core/ReelState $ Map Tag schema/DataValue
-        'HttpResponseField $ %{} 'CodeEntry (:doc |)
+        'HttpResponseField $ %{} 'CodeEntry
           :code $ quote $ defunion HttpResponseField Number String (Map Tag String)
-          :examples $ []
           :schema $ quote UnionDef
-        'as-list $ %{} 'CodeEntry (:doc |)
+        'as-list $ %{} 'CodeEntry
           :code $ quote $ defn as-list (value)
             decode-map-as value $ List $ Map Tag app.schema/DataValue
-          :examples $ []
           :schema $ quote $ Fn Input
             -> $ List $ Map Tag schema/DataValue
             :generics Input
-        'dispatch! $ %{} 'CodeEntry (:doc |)
+        'dispatch! $ %{} 'CodeEntry
           :code $ quote $ defn dispatch! (op sid)
             let
                 op-id $ to-string $ generate-id!
@@ -1876,9 +1762,8 @@
                 (app.schema/ConnectionOp action)
                   reset! *reel $ reel-reducer @*reel updater action sid op-id op-time config/dev?
               , &unit
-          :examples $ []
           :schema $ quote $ Fn schema/ServerOp Number (-> Unit) (:features :io :state)
-        'get-backup-path! $ %{} 'CodeEntry (:doc |)
+        'get-backup-path! $ %{} 'CodeEntry
           :code $ quote $ defn get-backup-path! ()
             let
                 now $ extract-time $ get-time!
@@ -1887,9 +1772,8 @@
                 str
                   .unwrap-or (get now :day) 0
                   , |-snapshot.cirru
-          :examples $ []
           :schema $ quote $ Fn (-> String)
-        'main! $ %{} 'CodeEntry (:doc |)
+        'main! $ %{} 'CodeEntry
           :code $ quote $ defn main! ()
             println "|Running mode:" $ if config/dev? |dev |release
             let
@@ -1911,13 +1795,11 @@
             set-interval! 600000 $ fn () $ persist-db!
             on-control-c on-exit!
             , &unit
-          :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :state)
-        'on-exit! $ %{} 'CodeEntry (:doc |)
+        'on-exit! $ %{} 'CodeEntry
           :code $ quote $ defn on-exit! () (persist-db!) (; println "|exit code is...") (quit! 0)
-          :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :state)
-        'on-request! $ %{} 'CodeEntry (:doc |)
+        'on-request! $ %{} 'CodeEntry
           :code $ quote $ defn on-request! (req)
             let
                 reel @*reel
@@ -1930,12 +1812,11 @@
               {} (:code 200)
                 :headers $ {} (:content-type |text/cirru-edn) (:Access-Control-Allow-Origin |*)
                 :body $ format-cirru-edn $ {} (:snippets-list snippets)
-          :examples $ []
           :schema $ quote $ Fn (Map Tag Dynamic)
             -> $ Map Tag HttpResponseField
             :features :io :state
             :open :host
-        'persist-db! $ %{} 'CodeEntry (:doc |)
+        'persist-db! $ %{} 'CodeEntry
           :code $ quote $ defn persist-db! ()
             let
                 reel @*reel
@@ -1945,25 +1826,22 @@
               check-write-file! storage-path file-content
               check-write-file! backup-path file-content
             , &unit
-          :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :state)
-        'reload! $ %{} 'CodeEntry (:doc |)
+        'reload! $ %{} 'CodeEntry
           :code $ quote $ defn reload! () (println |Code_updated)
             if (not config/dev?) (raise |reloading_only_happens_in_dev_mode)
             reset! *reader-reel $ deref *reel
             sync-clients! $ deref *reader-reel
-          :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :state)
-        'render-loop! $ %{} 'CodeEntry (:doc |)
+        'render-loop! $ %{} 'CodeEntry
           :code $ quote $ defn render-loop! ()
             when
               not $ identical? @*reader-reel @*reel
               reset! *reader-reel @*reel
               sync-clients! @*reader-reel
             , &unit
-          :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :state)
-        'run-server! $ %{} 'CodeEntry (:doc |)
+        'run-server! $ %{} 'CodeEntry
           :code $ quote $ defn run-server! (port)
             wss-serve! (&{} :port port)
               fn (data)
@@ -1992,16 +1870,14 @@
                   -> $ Map Tag HttpResponseField
                   :open :host
                 on-request! req
-          :examples $ []
           :schema $ quote $ Fn Number (-> FfiTask) (:features :io :state)
-        'storage-file $ %{} 'CodeEntry (:doc |)
+        'storage-file $ %{} 'CodeEntry
           :code $ quote $ def storage-file
             if (empty? calcit-dirname)
               str calcit-dirname $ :storage-file config/site
               str calcit-dirname |/ $ :storage-file config/site
-          :examples $ []
           :schema $ quote String
-        'sync-clients! $ %{} 'CodeEntry (:doc |)
+        'sync-clients! $ %{} 'CodeEntry
           :code $ quote $ defn sync-clients! (reel)
             wss-each! $ fn (sid)
               let
@@ -2025,54 +1901,48 @@
                     do (wss-send! sid frame) (swap! *client-caches assoc sid next-twig)
                   (:none) &unit
               , &unit
-          :examples $ []
           :schema $ quote $ Fn
             cumulo-reel.core/ReelState $ Map Tag schema/DataValue
             -> Unit
             :features :io :state
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns app.server
-          :require (app.schema :as schema)
-            app.updater :refer $ updater
-            cumulo-reel.core :refer $ reel-reducer
-            app.config :as config
-            app.twig.container :refer $ twig-container
-            wss.core :refer $ wss-serve! wss-send! wss-each!
-            app.$meta :refer $ calcit-dirname
-            calcit.std.fs :refer $ path-exists? check-write-file!
-            calcit.std.time :refer $ set-interval!
-            calcit.std.date :refer $ extract-time get-timestamp get-time!
-            calcit.std.path :refer $ join-path
-            recollect.edn-diff :refer $ diff-client-twig
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.server $ :require (app.schema :as schema)
+          app.updater :refer $ updater
+          cumulo-reel.core :refer $ reel-reducer
+          app.config :as config
+          app.twig.container :refer $ twig-container
+          wss.core :refer $ wss-serve! wss-send! wss-each!
+          app.$meta :refer $ calcit-dirname
+          calcit.std.fs :refer $ path-exists? check-write-file!
+          calcit.std.time :refer $ set-interval!
+          calcit.std.date :refer $ extract-time get-timestamp get-time!
+          calcit.std.path :refer $ join-path
+          recollect.edn-diff :refer $ diff-client-twig
     'app.style $ %{} 'FileEntry
       :defs $ {}
-        'button $ %{} 'CodeEntry (:doc |)
+        'button $ %{} 'CodeEntry
           :code $ quote $ def button
             merge ui/button $ {} $ :background-color :white
-          :examples $ []
           :schema $ quote $ Map Tag respo-ui.schema/StyleValue
-        'link $ %{} 'CodeEntry (:doc |)
+        'link $ %{} 'CodeEntry
           :code $ quote $ def link
             {} (:text-decoration :underline) (:cursor :pointer)
               :color $ hsl 240 80 80
               :font-family ui/font-fancy
-          :examples $ []
           :schema $ quote $ Map Tag respo-ui.schema/StyleValue
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns app.style
-          :require
-            respo-ui.core :refer $ hsl
-            respo-ui.core :as ui
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.style $ :require
+          respo-ui.core :refer $ hsl
+          respo-ui.core :as ui
     'app.twig.container $ %{} 'FileEntry
       :defs $ {}
-        'as-tag-map $ %{} 'CodeEntry (:doc |)
+        'as-tag-map $ %{} 'CodeEntry
           :code $ quote $ defn as-tag-map (value)
             decode-map-as value $ Map Tag app.schema/DataValue
-          :examples $ []
           :schema $ quote $ Fn Input
             -> $ Map Tag app.schema/DataValue
             :generics Input
-        'session-user-id $ %{} 'CodeEntry (:doc |)
+        'session-user-id $ %{} 'CodeEntry
           :code $ quote $ defn session-user-id (session)
             match (get session :user-id)
               (:none) None
@@ -2080,12 +1950,11 @@
                 match (try-decode-map-as raw 'String)
                   (:ok id) (Some id)
                   (:err _) None
-          :examples $ []
           :schema $ quote $ Fn (Map Tag V)
             -> $ Option String
             :generics V
             :open :decode
-        'twig-container $ %{} 'CodeEntry (:doc |)
+        'twig-container $ %{} 'CodeEntry
           :code $ quote $ defn twig-container (db session reel-length)
             let
                 user-id $ session-user-id session
@@ -2130,11 +1999,10 @@
                     :show-all? show-all?
                   Map Tag app.schema/DataValue
                 {}
-          :examples $ []
           :schema $ quote $ Fn (Map Tag app.schema/DataValue) (Map Tag app.schema/DataValue) Number
             -> $ Map Tag app.schema/DataValue
             :features :io :js-ffi
-        'twig-members $ %{} 'CodeEntry (:doc |)
+        'twig-members $ %{} 'CodeEntry
           :code $ quote $ defn twig-members (sessions users)
             filter-map-kv sessions $ fn (k session)
               MapEntryDecision :keep k $ match (session-user-id session)
@@ -2146,7 +2014,6 @@
                       match (get user :name)
                         (:none) |unknown
                         (:some raw) (decode-map-as raw String)
-          :examples $ []
           :schema $ quote $ Fn
             Map Number $ Map Tag SessionValue
             Map String $ Map Tag UserValue
@@ -2169,16 +2036,14 @@
                 {} (1 |unknown) (2 |Alice) (3 |unknown)
                 twig-members sessions users
             :tags $ #{} :unit
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns app.twig.container
-          :require
-            app.twig.user :refer $ twig-user
-            calcit.std.rand :refer $ rand-hex-color!
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.twig.container $ :require
+          app.twig.user :refer $ twig-user
+          calcit.std.rand :refer $ rand-hex-color!
     'app.twig.user $ %{} 'FileEntry
       :defs $ {} $ 'twig-user
-        %{} 'CodeEntry (:doc |)
+        %{} 'CodeEntry
           :code $ quote $ defn twig-user (user) (dissoc user :password)
-          :examples $ []
           :schema $ quote $ Fn (Map Tag V)
             -> $ Map Tag V
             :generics V
@@ -2192,11 +2057,11 @@
                 , view
               assert= false $ .contains-key? view :password
             :tags $ #{} :unit
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns app.twig.user (:require)
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.twig.user $ :require
     'app.updater $ %{} 'FileEntry
       :defs $ {} $ 'updater
-        %{} 'CodeEntry (:doc |)
+        %{} 'CodeEntry
           :code $ quote $ defn updater (db op sid op-id op-time)
             match op
               (app.schema/ConnectionOp event)
@@ -2214,44 +2079,39 @@
                   (:snippet/create-file url kind) (snippet/create-file db url kind sid op-id op-time)
                   (:snippet/remove-one op-data) (snippet/remove-one db op-data sid op-id op-time)
                   (:session/show-all) (session/show-all db sid)
-          :examples $ []
           :schema $ quote $ Fn (Map Tag app.schema/DataValue) app.schema/RecordOp Number String Number
             -> $ Map Tag app.schema/DataValue
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns app.updater
-          :require (app.updater.session :as session) (app.updater.user :as user) (app.updater.router :as router) (app.updater.snippet :as snippet)
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.updater $ :require (app.updater.session :as session) (app.updater.user :as user) (app.updater.router :as router) (app.updater.snippet :as snippet)
     'app.updater.router $ %{} 'FileEntry
       :defs $ {} $ 'change
-        %{} 'CodeEntry (:doc |)
+        %{} 'CodeEntry
           :code $ quote $ defn change (db op-data session-id op-id op-time)
             app.schema/update-session db session-id $ fn (session) (assoc session :router op-data)
-          :examples $ []
           :schema $ quote $ Fn (Map Tag app.schema/DataValue) (Map Tag app.schema/DataValue) Number String Number
             -> $ Map Tag app.schema/DataValue
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns app.updater.router
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.updater.router
     'app.updater.session $ %{} 'FileEntry
       :defs $ {}
-        'connect $ %{} 'CodeEntry (:doc |)
+        'connect $ %{} 'CodeEntry
           :code $ quote $ defn connect (db session-id op-id op-time)
             app.schema/update-session db session-id $ fn (_current)
               merge schema/session $ assert-type
                 {} $ :id session-id
                 Map Tag schema/DataValue
-          :examples $ []
           :schema $ quote $ Fn (Map Tag schema/DataValue) Number String Number
             -> $ Map Tag schema/DataValue
-        'disconnect $ %{} 'CodeEntry (:doc |)
+        'disconnect $ %{} 'CodeEntry
           :code $ quote $ defn disconnect (db session-id op-id op-time)
             let
                 sessions $ decode-map-as
                   .unwrap-or (get db :sessions) ({})
                   Map Number $ Map Tag app.schema/DataValue
               assoc db :sessions $ dissoc sessions session-id
-          :examples $ []
           :schema $ quote $ Fn (Map Tag schema/DataValue) Number String Number
             -> $ Map Tag schema/DataValue
-        'remove-message $ %{} 'CodeEntry (:doc |)
+        'remove-message $ %{} 'CodeEntry
           :code $ quote $ defn remove-message (db message-id sid op-id op-time)
             app.schema/update-session db sid $ fn (session)
               let
@@ -2259,7 +2119,6 @@
                     .unwrap-or (get session :messages) ({})
                     Map String app.schema/DataValue
                 assoc session :messages $ .dissoc messages message-id
-          :examples $ []
           :schema $ quote $ Fn (Map Tag schema/DataValue) String Number String Number
             -> $ Map Tag schema/DataValue
           :tests $ [] $ %{} 'TestEntry (:name |legacy-wire-id-removes-only-target)
@@ -2299,25 +2158,22 @@
               assert=
                 :: :session/remove-message $ {} $ :id id
                 app.schema/remote-op-to-wire $ app.schema/RemoteOp :session/remove-message id
-        'show-all $ %{} 'CodeEntry (:doc |)
+        'show-all $ %{} 'CodeEntry
           :code $ quote $ defn show-all (db sid)
             app.schema/update-session db sid $ fn (session) (assoc session :show-all? true)
-          :examples $ []
           :schema $ quote $ Fn (Map Tag schema/DataValue) Number
             -> $ Map Tag schema/DataValue
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns app.updater.session
-          :require $ app.schema :as schema
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.updater.session $ :require (app.schema :as schema)
     'app.updater.snippet $ %{} 'FileEntry
       :defs $ {}
-        'as-snippets $ %{} 'CodeEntry (:doc |)
+        'as-snippets $ %{} 'CodeEntry
           :code $ quote $ defn as-snippets (value)
             decode-map-as value $ List $ Map Tag app.schema/DataValue
-          :examples $ []
           :schema $ quote $ Fn Input
             -> $ List $ Map Tag schema/DataValue
             :generics Input
-        'create $ %{} 'CodeEntry (:doc |)
+        'create $ %{} 'CodeEntry
           :code $ quote $ defn create (db op-data sid op-id op-time)
             let
                 ss $ as-snippets $ .unwrap-or (get db :snippets) ([])
@@ -2325,10 +2181,9 @@
                   {} (:id op-id) (:content op-data) (:time op-time)
                   Map Tag schema/DataValue
               assoc db :snippets $ conj ss item
-          :examples $ []
           :schema $ quote $ Fn (Map Tag schema/DataValue) String Number String Number
             -> $ Map Tag schema/DataValue
-        'create-file $ %{} 'CodeEntry (:doc |)
+        'create-file $ %{} 'CodeEntry
           :code $ quote $ defn create-file (db url kind sid op-id op-time)
             let
                 ss $ as-snippets $ .unwrap-or (get db :snippets) ([])
@@ -2336,16 +2191,14 @@
                   {} (:id op-id) (:content url) (:time op-time) (:type kind) (:url url)
                   Map Tag schema/DataValue
               assoc db :snippets $ conj ss item
-          :examples $ []
           :schema $ quote $ Fn (Map Tag schema/DataValue) String Tag Number String Number
             -> $ Map Tag schema/DataValue
-        'remove-one $ %{} 'CodeEntry (:doc |)
+        'remove-one $ %{} 'CodeEntry
           :code $ quote $ defn remove-one (db snippet-id sid op-id op-time)
             update db :snippets $ fn (snippets)
               filter-not (as-snippets snippets)
                 fn (s)
                   = (Some snippet-id) (get s :id)
-          :examples $ []
           :schema $ quote $ Fn (Map Tag schema/DataValue) String Number String Number
             -> $ Map Tag schema/DataValue
           :tests $ [] $ %{} 'TestEntry (:name |remove-matching-id)
@@ -2359,26 +2212,23 @@
                   , |drop 1 |op 0
                 , :snippets
             :tags $ #{} :unit
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns app.updater.snippet
-          :require $ app.schema :as schema
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.updater.snippet $ :require (app.schema :as schema)
     'app.updater.user $ %{} 'FileEntry
       :defs $ {}
-        'as-map $ %{} 'CodeEntry (:doc |)
+        'as-map $ %{} 'CodeEntry
           :code $ quote $ defn as-map (value)
             decode-map-as value $ Map Tag app.schema/DataValue
-          :examples $ []
           :schema $ quote $ Fn Input
             -> $ Map Tag app.schema/DataValue
             :generics Input
-        'as-users $ %{} 'CodeEntry (:doc |)
+        'as-users $ %{} 'CodeEntry
           :code $ quote $ defn as-users (value)
             decode-map-as value $ Map app.schema/DataValue $ Map Tag app.schema/DataValue
-          :examples $ []
           :schema $ quote $ Fn Input
             -> $ Map app.schema/DataValue $ Map Tag app.schema/DataValue
             :generics Input
-        'log-in $ %{} 'CodeEntry (:doc |)
+        'log-in $ %{} 'CodeEntry
           :code $ quote $ defn log-in (db op-data sid op-id op-time)
             let
                 username $ :username op-data
@@ -2427,16 +2277,14 @@
                           :text $ str "|No user named: " username
                         Map Tag app.schema/DataValue
                     assoc session :messages $ assoc messages op-id msg
-          :examples $ []
           :schema $ quote $ Fn (Map Tag app.schema/DataValue) app.schema/Credentials Number String Number
             -> $ Map Tag app.schema/DataValue
-        'log-out $ %{} 'CodeEntry (:doc |)
+        'log-out $ %{} 'CodeEntry
           :code $ quote $ defn log-out (db session-id)
             app.schema/update-session db session-id $ fn (session) (assoc session :user-id None)
-          :examples $ []
           :schema $ quote $ Fn (Map Tag app.schema/DataValue) Number
             -> $ Map Tag app.schema/DataValue
-        'sign-up $ %{} 'CodeEntry (:doc |)
+        'sign-up $ %{} 'CodeEntry
           :code $ quote $ defn sign-up (db op-data sid op-id op-time)
             let
                 username $ :username op-data
@@ -2471,16 +2319,14 @@
                       Map Tag app.schema/DataValue
                     db-with-session $ app.schema/update-session db sid $ fn (session) (assoc session :user-id op-id)
                   assoc db-with-session :users $ assoc users op-id new-user
-          :examples $ []
           :schema $ quote $ Fn (Map Tag app.schema/DataValue) app.schema/Credentials Number String Number
             -> $ Map Tag app.schema/DataValue
-        'unwrap-user $ %{} 'CodeEntry (:doc |)
+        'unwrap-user $ %{} 'CodeEntry
           :code $ quote $ defn unwrap-user (value)
             match value
               (:some v) v
               (:none)
                 assert-type ({}) (Map Tag V)
-          :examples $ []
           :schema $ quote $ Fn
             Option $ Map Tag V
             -> $ Map Tag V
@@ -2493,6 +2339,6 @@
               assert= ({})
                 unwrap-user $ assert-type None $ Option (Map Tag String)
             :tags $ #{} :unit
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns app.updater.user
-          :require $ calcit.std.hash :refer $ md5
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.updater.user $ :require
+          calcit.std.hash :refer $ md5
