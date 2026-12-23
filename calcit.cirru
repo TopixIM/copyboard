@@ -24,6 +24,11 @@
         '*store-twig $ %{} 'CodeEntry
           :code $ quote $ defref *store-twig None
           :schema $ quote $ Ref (Option recollect.edn-diff/TwigVal)
+        'FetchResponse $ %{} 'CodeEntry
+          :code $ quote $ deftrait FetchResponse
+            .text $ Fn app.client/FetchResponse $ -> JsObject
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
         'connect! $ %{} 'CodeEntry
           :code $ quote $ defn connect! ()
             let
@@ -71,9 +76,11 @@
           :code $ quote $ defn load-preview-data! ()
             match
               try-js $ let
-                  response $ calcit.js/js-await $ js/fetch (if config/dev? |http://localhost:11030/ |/apis/query)
+                  response $ js-cast
+                    calcit.js/js-await $ js/fetch $ if config/dev? |http://localhost:11030/ |/apis/query
+                    , 'app.client/FetchResponse
                   text $ decode-map-as
-                    calcit.js/js-await $ .!text response
+                    calcit.js/js-await $ .text response
                     , String
                   parsed $ match (edn:parse text)
                     (:ok edn) (schema/edn->tag-map edn)
@@ -394,6 +401,10 @@
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
             :names $ {} (:click! |click) (:remove! |remove) (:set-attribute! |setAttribute)
           :schema $ quote Trait
+        'BlobHost $ %{} 'CodeEntry
+          :code $ quote $ deftrait BlobHost (:type 'String)
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
         'ClipboardData $ %{} 'CodeEntry
           :code $ quote $ deftrait ClipboardData (:files 'app.comp.upload/FileList)
           :ffi $ {} (:backend :js) (:kind :external-object)
@@ -422,6 +433,11 @@
             .prevent-default! $ Fn app.comp.home/DragEventHost $ -> Unit
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
             :names $ {} (:data-transfer |dataTransfer) (:prevent-default! |preventDefault)
+          :schema $ quote Trait
+        'FetchResponse $ %{} 'CodeEntry
+          :code $ quote $ deftrait FetchResponse
+            .blob $ Fn app.comp.home/FetchResponse $ -> JsObject
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
         'as-snippets $ %{} 'CodeEntry
           :code $ quote $ defn as-snippets (value)
@@ -485,7 +501,7 @@
                         not $ .unwrap-or
                           js-nullish->option $ :shift? e
                           , false
-                      .!preventDefault $ :event e
+                      .prevent-default! $ js-cast (:event e) 'app.comp.home/DragEventHost
                       send! e d!
                     , &unit
                   :on-paste $ fn (e d!)
@@ -587,8 +603,8 @@
                     :features :js-ffi
                   let
                       event $ js-cast (:event e) 'app.comp.home/DragEventHost
-                      data-transfer $ .-data-transfer event
-                      items $ .-items data-transfer
+                      data-transfer $ js-cast (.-data-transfer event) 'app.comp.home/DataTransferHost
+                      items $ js-cast (.-items data-transfer) 'app.comp.home/DataTransferItemListHost
                     .prevent-default! event
                     each
                       range $ .-length items
@@ -718,22 +734,25 @@
         'copy-to-clipboard $ %{} 'CodeEntry
           :code $ quote $ defn copy-to-clipboard (url) (fn-type Async)
             let
-                blob $ calcit.js/js-await $ .!blob
+                res $ js-cast
                   calcit.js/js-await $ js/fetch url
-                object-url $ js/URL.createObjectURL blob
+                  , 'app.comp.home/FetchResponse
+                blob $ js-cast
+                  calcit.js/js-await $ .blob res
+                  , 'app.comp.home/BlobHost
+                blob-type $ .-type blob
               calcit.js/js-await $ js/navigator.clipboard.write $ calcit.js/js-array
-                calcit.js/new js/ClipboardItem $ let
-                    obj $ js-object
-                  calcit.js/aset obj (.-type blob) blob
-                  , obj
+                calcit.js/new js/ClipboardItem $ js/Object.fromEntries $ calcit.js/js-array (calcit.js/js-array blob-type blob)
               println "|copied blob"
           :schema $ quote $ Fn String (-> Unit) (:features :io :js-ffi) (:async)
         'download-image! $ %{} 'CodeEntry
           :code $ quote $ defn download-image! (url) (fn-type Async)
             let
                 url $ decode-map-as url 'String
-                blob $ calcit.js/js-await $ .!blob
+                res $ js-cast
                   calcit.js/js-await $ js/fetch url
+                  , 'app.comp.home/FetchResponse
+                blob $ calcit.js/js-await $ .blob res
                 object-url $ js/URL.createObjectURL blob
                 a-el $ js-cast (js/document.createElement |a) 'app.comp.home/AnchorElement
                 name $ .unwrap-or
@@ -1032,6 +1051,10 @@
             :put $ Fn String Dynamic Dynamic $ -> Dynamic
           :ffi $ {} (:backend :js) (:kind :external-object)
           :schema $ quote Trait
+        'AxiosResponse $ %{} 'CodeEntry
+          :code $ quote $ deftrait AxiosResponse (:data 'String)
+          :ffi $ {} (:backend :js) (:kind :external-object)
+          :schema $ quote Trait
         'FileItem $ %{} 'CodeEntry
           :code $ quote $ deftrait FileItem (:name 'String) (:size 'Number)
           :ffi $ {} (:backend :js) (:kind :external-object)
@@ -1088,22 +1111,24 @@
                       :features :js-ffi
                     let
                         event $ js-cast (:event e) 'app.comp.upload/InputEvent
-                        target $ .-target event
-                        files $ .-files target
+                        target $ js-cast (.-target event) 'app.comp.upload/InputElement
+                        files $ js-cast (.-files target) 'app.comp.upload/FileList
                       each
                         range $ .-length files
                         fn (idx)
                           let
                               file $ .item files idx
                             when (js-present? file)
-                              if
-                                < (.-size file) 100000000
-                                upload-file! file user d! $ fn (next)
-                                  d! $ app.schema/LocalOp :states cursor $ assert-type
-                                    {} $ :uploading next
-                                    , respo.schema/StateValue
-                                  , &unit
-                                js/console.warn "|File too large"
+                              let
+                                  typed-file $ js-cast file 'app.comp.upload/FileItem
+                                if
+                                  < (.-size typed-file) 100000000
+                                  upload-file! typed-file user d! $ fn (next)
+                                    d! $ app.schema/LocalOp :states cursor $ assert-type
+                                      {} $ :uploading next
+                                      , respo.schema/StateValue
+                                    , &unit
+                                  js/console.warn "|File too large"
                             , &unit
                       calcit.js/set! (.-value target) |
                     , &unit
@@ -1150,22 +1175,25 @@
                 calc-md5 $ js-cast load_md5 $ Fn FileItem (-> JsObject) (:features :js-ffi)
                 digest $ calcit.js/js-await $ calc-md5 file
                 file-key $ str digest |/ $ decorate-name (.-name file)
-                res $ calcit.js/js-await $ .!post client |https://cp.topix.im/token
-                  format-cirru-edn $ {}
-                    :user $ .unwrap-or (get user :name) |
-                    :pass $ .unwrap-or (get user :token) |
-                    :file-key file-key
-                  js-object $ :onUploadProgress $ fn (event)
-                    fn-type $ Fn UploadProgressEvent (-> Unit) (:features :js-ffi)
-                    let
-                        loaded $ .-loaded event
-                        raw-total $ .-total event
-                      when (js-present? raw-total)
-                        let
-                            total $ decode-map-as raw-total 'Number
-                          when (> total 0)
-                            mutate! $ Some $ / loaded total
-                    , &unit
+                res $ js-cast
+                  calcit.js/js-await $ .!post client |https://cp.topix.im/token
+                    format-cirru-edn $ {}
+                      :user $ .unwrap-or (get user :name) |
+                      :pass $ .unwrap-or (get user :token) |
+                      :file-key file-key
+                    js-object $ :onUploadProgress $ fn (event)
+                      fn-type $ Fn UploadProgressEvent (-> Unit) (:features :js-ffi)
+                      let
+                          progress-event $ js-cast event 'app.comp.upload/UploadProgressEvent
+                          loaded $ .-loaded progress-event
+                          raw-total $ .-total progress-event
+                        when (js-present? raw-total)
+                          let
+                              total $ decode-map-as raw-total 'Number
+                            when (> total 0)
+                              mutate! $ Some $ / loaded total
+                      , &unit
+                  , 'app.comp.upload/AxiosResponse
                 presigned-url $ match
                   edn:parse $ decode-map-as (.-data res) 'String
                   (:ok edn)
@@ -1392,51 +1420,52 @@
                   decode-server-event wire
         'decode-server-op $ %{} 'CodeEntry
           :code $ quote $ defn decode-server-op (raw)
-            if (enum? raw)
-              match raw
-                (:user/log-in op-data)
-                  Some $ app.schema/RemoteOp :user/log-in $ decode-credentials op-data false
-                (:user/sign-up op-data)
-                  Some $ app.schema/RemoteOp :user/sign-up $ decode-credentials op-data true
-                (:user/log-out op-data)
-                  Some $ app.schema/RemoteOp :user/log-out
-                (:user/log-out)
-                  Some $ app.schema/RemoteOp :user/log-out
-                (:session/remove-message op-data)
-                  if (map? op-data)
-                    match (get op-data :id)
+            match raw
+              (:user/log-in op-data)
+                Some $ app.schema/RemoteOp :user/log-in $ decode-credentials op-data false
+              (:user/sign-up op-data)
+                Some $ app.schema/RemoteOp :user/sign-up $ decode-credentials op-data true
+              (:user/log-out op-data)
+                Some $ app.schema/RemoteOp :user/log-out
+              (:user/log-out)
+                Some $ app.schema/RemoteOp :user/log-out
+              (:session/remove-message op-data)
+                match
+                  try-decode-map-as op-data $ Map Tag app.schema/DataValue
+                  (:ok m)
+                    match (get m :id)
                       (:some id)
-                        if (string? id)
-                          Some $ app.schema/RemoteOp :session/remove-message id
-                          , None
+                        match (try-decode-map-as id 'String)
+                          (:ok id-str)
+                            Some $ app.schema/RemoteOp :session/remove-message id-str
+                          (:err _) None
                       (:none) None
-                    , None
-                (:router/change op-data)
-                  Some $ app.schema/RemoteOp :router/change $ decode-map-as op-data (Map Tag app.schema/DataValue)
-                (:snippet/create op-data)
-                  Some $ app.schema/RemoteOp :snippet/create $ decode-map-as op-data 'String
-                (:snippet/create-file url kind)
-                  Some $ app.schema/RemoteOp :snippet/create-file (decode-map-as url 'String) (decode-map-as kind 'Tag)
-                (:snippet/remove-one op-data)
-                  Some $ app.schema/RemoteOp :snippet/remove-one $ decode-map-as op-data 'String
-                (:session/show-all op-data)
-                  Some $ app.schema/RemoteOp :session/show-all
-                (:session/show-all)
-                  Some $ app.schema/RemoteOp :session/show-all
-                (:effect/persist)
-                  Some $ app.schema/ServiceOp :effect/persist
-                (:effect/ping)
-                  Some $ app.schema/ServiceOp :effect/ping
-                (:reel/reset)
-                  Some $ app.schema/ServiceOp :reel/reset
-                (:reel/merge)
-                  Some $ app.schema/ServiceOp :reel/merge
-                (:session/connect)
-                  Some $ app.schema/ConnectionOp :session/connect
-                (:session/disconnect)
-                  Some $ app.schema/ConnectionOp :session/disconnect
-                _ None
-              , None
+                  (:err _) None
+              (:router/change op-data)
+                Some $ app.schema/RemoteOp :router/change $ decode-map-as op-data (Map Tag app.schema/DataValue)
+              (:snippet/create op-data)
+                Some $ app.schema/RemoteOp :snippet/create $ decode-map-as op-data 'String
+              (:snippet/create-file url kind)
+                Some $ app.schema/RemoteOp :snippet/create-file (decode-map-as url 'String) (decode-map-as kind 'Tag)
+              (:snippet/remove-one op-data)
+                Some $ app.schema/RemoteOp :snippet/remove-one $ decode-map-as op-data 'String
+              (:session/show-all op-data)
+                Some $ app.schema/RemoteOp :session/show-all
+              (:session/show-all)
+                Some $ app.schema/RemoteOp :session/show-all
+              (:effect/persist)
+                Some $ app.schema/ServiceOp :effect/persist
+              (:effect/ping)
+                Some $ app.schema/ServiceOp :effect/ping
+              (:reel/reset)
+                Some $ app.schema/ServiceOp :reel/reset
+              (:reel/merge)
+                Some $ app.schema/ServiceOp :reel/merge
+              (:session/connect)
+                Some $ app.schema/ConnectionOp :session/connect
+              (:session/disconnect)
+                Some $ app.schema/ConnectionOp :session/disconnect
+              _ None
           :schema $ quote $ Fn Input
             -> $ Option ServerOp
             :generics Input
@@ -1723,9 +1752,6 @@
             cumulo-reel.core/ReelState :base @*initial-db :db @*initial-db :records ([]) :merged? false
           :schema $ quote $ Ref
             cumulo-reel.core/ReelState $ Map Tag schema/DataValue
-        'HttpResponseField $ %{} 'CodeEntry
-          :code $ quote $ defunion HttpResponseField Number String (Map Tag String)
-          :schema $ quote UnionDef
         'as-list $ %{} 'CodeEntry
           :code $ quote $ defn as-list (value)
             decode-map-as value $ List $ Map Tag app.schema/DataValue
@@ -1809,13 +1835,12 @@
                   as-list $ .unwrap-or (get db :snippets) empty-snippets
                   take-last 12
                   , with-cpu-time
-              {} (:code 200)
-                :headers $ {} (:content-type |text/cirru-edn) (:Access-Control-Allow-Origin |*)
-                :body $ format-cirru-edn $ {} (:snippets-list snippets)
-          :schema $ quote $ Fn (Map Tag Dynamic)
-            -> $ Map Tag HttpResponseField
-            :features :io :state
-            :open :host
+                headers $ assert-type
+                  {} (:content-type |text/cirru-edn) (:Access-Control-Allow-Origin |*)
+                  Map HeaderName String
+                body $ format-cirru-edn $ {} (:snippets-list snippets)
+              Response :code 200 :headers headers :body body
+          :schema $ quote $ Fn Request (-> Response) (:features :io :state)
         'persist-db! $ %{} 'CodeEntry
           :code $ quote $ defn persist-db! ()
             let
@@ -1859,16 +1884,14 @@
                       dispatch! (app.schema/ConnectionOp :session/disconnect) sid
                   _ $ println "|unknown data:" data
                 , &unit
-            http.core/serve-http!
+            serve-http-typed!
               Some $ decode-map-as
                 {}
                   :port $ :http-port config/site
                   :host |0.0.0.0
-                Map Tag http.core/ServerOptionValue
+                Map Tag ServerOptionValue
               fn (req)
-                fn-type $ Fn (Map Tag Dynamic)
-                  -> $ Map Tag HttpResponseField
-                  :open :host
+                fn-type $ Fn Request $ -> Response
                 on-request! req
           :schema $ quote $ Fn Number (-> FfiTask) (:features :io :state)
         'storage-file $ %{} 'CodeEntry
@@ -1918,6 +1941,7 @@
           calcit.std.date :refer $ extract-time get-timestamp get-time!
           calcit.std.path :refer $ join-path
           recollect.edn-diff :refer $ diff-client-twig
+          http.core :refer $ HeaderName Request Response ServerOptionValue serve-http-typed!
     'app.style $ %{} 'FileEntry
       :defs $ {}
         'button $ %{} 'CodeEntry
