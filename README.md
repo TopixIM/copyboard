@@ -3,6 +3,8 @@ Copyboard
 ------
 
 > Demo http://repo.topix.im/copyboard/
+>
+> Source viewer: https://repo.calcit-lang.org/calcit-viewer/?repo=TopixIM/copyboard
 
 ### Script
 

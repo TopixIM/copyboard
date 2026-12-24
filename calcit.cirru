@@ -2147,7 +2147,7 @@
             :code $ quote $ let
                 id |toast-1
                 message $ {} (:id id) (:text |dismissed)
-                wire $ :: :session/remove-message $ assoc message :other |legacy
+                wire $ app.schema/RemoteWireOp :session/remove-message $ assoc message :other |legacy
                 db $ {} $ :sessions
                   {} $ 1 $ {}
                     :messages $ {} (id message)
@@ -2175,10 +2175,9 @@
                 Some $ {} $ |toast-2
                   {} $ :id |toast-2
                 , messages
-              assert= None $ app.schema/decode-server-op $ :: :session/remove-message
-                {} $ :id 42
+              assert= None $ app.schema/parse-server-op "|:: :session/remove-message $ {} $ :id 42"
               assert=
-                :: :session/remove-message $ {} $ :id id
+                app.schema/RemoteWireOp :session/remove-message $ {} $ :id id
                 app.schema/remote-op-to-wire $ app.schema/RemoteOp :session/remove-message id
         'show-all $ %{} 'CodeEntry
           :code $ quote $ defn show-all (db sid)
