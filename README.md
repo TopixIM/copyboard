@@ -4,7 +4,7 @@ Copyboard
 
 > Demo http://repo.topix.im/copyboard/
 >
-> Source viewer: https://repo.calcit-lang.org/calcit-viewer/?repo=TopixIM/copyboard
+> Source viewer: <a href="https://repo.calcit-lang.org/calcit-viewer/?repo=TopixIM/copyboard" target="_blank" rel="noopener noreferrer">https://repo.calcit-lang.org/calcit-viewer/?repo=TopixIM/copyboard</a>
 
 ### Script
 
