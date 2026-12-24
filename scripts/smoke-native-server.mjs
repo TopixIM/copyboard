@@ -72,20 +72,16 @@ async function waitForHttp() {
   throw serverError("Native server did not return HTTP 200 within 20 seconds");
 }
 
-async function verifyWebSocketLogin() {
-  if (typeof WebSocket !== "function") {
-    throw new Error("WebSocket is unavailable; run this smoke test with Node.js 22 or newer");
-  }
-
+async function verifyWebSocketLoginFrame(wirePayload) {
   await new Promise((resolve, reject) => {
     const websocket = new WebSocket(websocketUrl);
     let loginSent = false;
-    const timeout = setTimeout(() => reject(serverError("WebSocket login response timeout")), 10000);
+    const timeout = setTimeout(() => reject(serverError(`WebSocket login response timeout for ${JSON.stringify(wirePayload)}`)), 10000);
 
     websocket.addEventListener("open", () => {
       setTimeout(() => {
         loginSent = true;
-        websocket.send("\n:: 'user/log-in $ [] |chen |\n");
+        websocket.send(wirePayload);
       }, 500);
     });
     websocket.addEventListener("message", (event) => {
@@ -105,6 +101,15 @@ async function verifyWebSocketLogin() {
       reject(event.error || serverError("WebSocket connection failed"));
     });
   });
+}
+
+async function verifyWebSocketLogin() {
+  if (typeof WebSocket !== "function") {
+    throw new Error("WebSocket is unavailable; run this smoke test with Node.js 22 or newer");
+  }
+
+  await verifyWebSocketLoginFrame("\n[] :user/log-in $ [] |chen |\n");
+  await verifyWebSocketLoginFrame("\n%:: 'RemoteWireOp 'user/log-in $ [] |chen |\n");
 }
 
 async function stopServer() {

@@ -67,9 +67,9 @@
                       render-app!
                   (:effect/connect) (connect!)
               (app.schema/RemoteOp action)
-                ws-send! $ schema/remote-op-to-wire action
+                ws-send! $ schema/remote-op-to-wire-frame action
               (app.schema/ServiceOp action)
-                ws-send! $ schema/service-op-to-wire action
+                ws-send! $ schema/service-op-to-wire-frame action
             , &unit
           :schema $ quote $ Fn schema/UiOp (-> Unit) (:features :io :js-ffi :state)
         'load-preview-data! $ %{} 'CodeEntry
@@ -1368,13 +1368,10 @@
           :code $ quote $ defn decode-credentials (raw signup?)
             let
                 values $ decode-map-as raw $ List String
+                fallback $ if signup? |unknown |
               Credentials :username
-                if signup?
-                  .unwrap-or (.get values 0) |unknown
-                  .unwrap $ .get values 0
-                , :password $ if signup?
-                  .unwrap-or (.get values 1) |unknown
-                  .unwrap $ .get values 1
+                .unwrap-or (.get values 0) fallback
+                , :password $ .unwrap-or (.get values 1) fallback
           :schema $ quote $ Fn Input Bool (-> Credentials) (:generics Input)
         'decode-server-event $ %{} 'CodeEntry
           :code $ quote $ defn decode-server-event (raw)
@@ -1505,6 +1502,30 @@
               _ $ assert-type ({}) (Map Tag DataValue)
           :schema $ quote $ Fn EdnValue
             -> $ Map Tag DataValue
+        'normalize-wire-op-text $ %{} 'CodeEntry
+          :code $ quote $ defn normalize-wire-op-text (raw)
+            let
+                trimmed $ trim raw
+              cond
+                  starts-with? trimmed "|%:: "
+                  let
+                      after $ trim $ .slice trimmed 4
+                      space-idx $ .unwrap-or (.find-index after "| ") -1
+                      newline-idx $ .unwrap-or (.find-index after &newline) -1
+                      split-idx $ cond
+                          and (> space-idx 0) (> newline-idx 0)
+                          if (< space-idx newline-idx) space-idx newline-idx
+                        (> space-idx 0) space-idx
+                        (> newline-idx 0) newline-idx
+                        true -1
+                    if (> split-idx 0)
+                      str "|[] " $ trim $ .slice after (&+ split-idx 1)
+                      , |
+                (starts-with? trimmed "|:: ")
+                  str "|[] " $ .slice trimmed 3
+                (starts-with? trimmed "|[] ") trimmed
+                true |
+          :schema $ quote $ Fn String (-> String)
         'notification $ %{} 'CodeEntry
           :code $ quote $ def notification
             {} (:id None) (:kind None) (:text None)
@@ -1512,12 +1533,7 @@
         'parse-server-op $ %{} 'CodeEntry
           :code $ quote $ defn parse-server-op (raw)
             let
-                trimmed $ trim raw
-                normalized $ cond
-                    starts-with? trimmed "|:: "
-                    str "|[] " $ .slice trimmed 3
-                  (starts-with? trimmed "|[] ") trimmed
-                  true |
+                normalized $ normalize-wire-op-text raw
               if (empty? normalized) None $ match (edn:parse normalized)
                 (:err _) None
                 (:ok value)
@@ -1627,6 +1643,42 @@
                     _ None
           :schema $ quote $ Fn String
             -> $ Option ServerOp
+          :tests $ [] $ %{} 'TestEntry (:name |wire-frame-and-nominal-roundtrip)
+            :code $ quote $ let
+                creds $ app.schema/Credentials :username |alice :password |secret
+                login-op $ app.schema/RemoteOp :user/log-in creds
+                signup-op $ app.schema/RemoteOp :user/sign-up creds
+                logout-op $ app.schema/RemoteOp :user/log-out
+                create-op $ app.schema/RemoteOp :snippet/create "|hello world"
+                file-op $ app.schema/RemoteOp :snippet/create-file |https://cp.topix.im/a.png :image
+                dismiss-op $ app.schema/RemoteOp :session/remove-message |toast-1
+                ping-op $ app.schema/ServiceOp :effect/ping
+              assert= (Some login-op)
+                app.schema/parse-server-op $ format-cirru-edn $ app.schema/remote-op-to-wire-frame login-op
+              assert= (Some login-op)
+                app.schema/parse-server-op $ format-cirru-edn $ app.schema/remote-op-to-wire login-op
+              assert= (Some signup-op)
+                app.schema/parse-server-op $ format-cirru-edn $ app.schema/remote-op-to-wire-frame signup-op
+              assert= (Some signup-op)
+                app.schema/parse-server-op $ format-cirru-edn $ app.schema/remote-op-to-wire signup-op
+              assert= (Some logout-op)
+                app.schema/parse-server-op $ format-cirru-edn $ app.schema/remote-op-to-wire-frame logout-op
+              assert= (Some logout-op)
+                app.schema/parse-server-op $ format-cirru-edn $ app.schema/remote-op-to-wire logout-op
+              assert= (Some create-op)
+                app.schema/parse-server-op $ format-cirru-edn $ app.schema/remote-op-to-wire-frame create-op
+              assert= (Some file-op)
+                app.schema/parse-server-op $ format-cirru-edn $ app.schema/remote-op-to-wire-frame file-op
+              assert= (Some file-op)
+                app.schema/parse-server-op $ format-cirru-edn $ app.schema/remote-op-to-wire file-op
+              assert= (Some dismiss-op)
+                app.schema/parse-server-op $ format-cirru-edn $ app.schema/remote-op-to-wire-frame dismiss-op
+              assert= (Some dismiss-op)
+                app.schema/parse-server-op $ format-cirru-edn $ app.schema/remote-op-to-wire dismiss-op
+              assert= (Some ping-op)
+                app.schema/parse-server-op $ format-cirru-edn $ app.schema/service-op-to-wire-frame ping-op
+              assert= (Some ping-op)
+                app.schema/parse-server-op $ format-cirru-edn $ app.schema/service-op-to-wire ping-op
         'remote-op-to-wire $ %{} 'CodeEntry
           :code $ quote $ defn remote-op-to-wire (op)
             match op
@@ -1643,6 +1695,32 @@
               (:snippet/remove-one value) (RemoteWireOp :snippet/remove-one value)
               (:session/show-all) (RemoteWireOp :session/show-all)
           :schema $ quote $ Fn RemoteOp (-> RemoteWireOp)
+        'remote-op-to-wire-frame $ %{} 'CodeEntry
+          :code $ quote $ defn remote-op-to-wire-frame (op)
+            let
+                empty-wire $ assert-type ([]) (List DataValue)
+              match op
+                (:user/log-in credentials)
+                  -> empty-wire (conj :user/log-in)
+                    conj $ [] (:username credentials) (:password credentials)
+                (:user/sign-up credentials)
+                  -> empty-wire (conj :user/sign-up)
+                    conj $ [] (:username credentials) (:password credentials)
+                (:user/log-out) (conj empty-wire :user/log-out)
+                (:session/remove-message id)
+                  -> empty-wire (conj :session/remove-message)
+                    conj $ {} $ :id id
+                (:router/change value)
+                  -> empty-wire (conj :router/change) (conj value)
+                (:snippet/create value)
+                  -> empty-wire (conj :snippet/create) (conj value)
+                (:snippet/create-file value other)
+                  -> empty-wire (conj :snippet/create-file) (conj value) (conj other)
+                (:snippet/remove-one value)
+                  -> empty-wire (conj :snippet/remove-one) (conj value)
+                (:session/show-all) (conj empty-wire :session/show-all)
+          :schema $ quote $ Fn RemoteOp
+            -> $ List DataValue
         'router $ %{} 'CodeEntry
           :code $ quote $ def router
             {} (:name None) (:title None)
@@ -1657,6 +1735,15 @@
               (:reel/reset) (ServiceOp :reel/reset)
               (:reel/merge) (ServiceOp :reel/merge)
           :schema $ quote $ Fn ServiceOp (-> ServiceOp)
+        'service-op-to-wire-frame $ %{} 'CodeEntry
+          :code $ quote $ defn service-op-to-wire-frame (op)
+            match op
+              (:effect/ping) ([] :effect/ping)
+              (:effect/persist) ([] :effect/persist)
+              (:reel/reset) ([] :reel/reset)
+              (:reel/merge) ([] :reel/merge)
+          :schema $ quote $ Fn ServiceOp
+            -> $ List Tag
         'session $ %{} 'CodeEntry
           :code $ quote $ def session
             {} (:user-id None) (:id None) (:nickname None)
