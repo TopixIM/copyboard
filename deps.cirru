@@ -11,7 +11,7 @@
     |Respo/respo-value.calcit |0.7.31
     |Respo/respo.calcit |0.20.25
     |calcit-lang/calcit-http |0.5.2
-    |calcit-lang/calcit-wss |0.3.12
+    |calcit-lang/calcit-wss |0.3.13
     |calcit-lang/calcit.std |0.3.3
     |calcit-lang/js-ffi |0.2.55
     |calcit-lang/recollect |0.5.2

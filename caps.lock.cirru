@@ -71,9 +71,9 @@
       :reference |0.5.2
       :repository |calcit-lang/calcit-http
       :dependencies $ {}
-    |calcit-lang/calcit-wss $ {} (:commit |d4b0fcade36c440e9263d4e154e088b78913bac6)
+    |calcit-lang/calcit-wss $ {} (:commit |3bba3bd6f646327261ee1bbbb0ca931e77d0c58d)
       :ref-kind :tag
-      :reference |0.3.12
+      :reference |0.3.13
       :repository |calcit-lang/calcit-wss
       :dependencies $ {}
     |calcit-lang/calcit.std $ {} (:commit |1fa03b15544ba6881b068377aff16c062f229339)
