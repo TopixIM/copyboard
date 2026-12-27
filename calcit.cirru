@@ -4488,6 +4488,7 @@
             :health $ Option HealthInfo
             :snippets $ List SnippetRecord
             :search-query String
+            :search-open Bool
             :filter-kind FilterKind
             :auth-username String
             :auth-password String
@@ -4505,7 +4506,7 @@
           :code $ quote $ defenum TabKind (:board) (:account)
           :schema $ quote EnumDef
         'WebOp $ %{} 'CodeEntry
-          :code $ quote $ defenum WebOp (:set-tab TabKind) (:set-auth-mode AuthMode) (:set-auth-username String) (:set-auth-password String) (:set-auth-invite String) (:set-auth-nickname String) (:submit-auth) (:logout) (:set-draft-text String) (:submit-text-snippet) (:upload-file FileHost) (:copy-text String) (:delete-snippet Number) (:set-search-query String) (:set-filter-kind FilterKind) (:refresh-snippets) (:clear-messages)
+          :code $ quote $ defenum WebOp (:set-tab TabKind) (:set-auth-mode AuthMode) (:set-auth-username String) (:set-auth-password String) (:set-auth-invite String) (:set-auth-nickname String) (:submit-auth) (:logout) (:set-draft-text String) (:submit-text-snippet) (:upload-file FileHost) (:copy-text String) (:delete-snippet Number) (:set-search-query String) (:toggle-search) (:set-filter-kind FilterKind) (:refresh-snippets) (:clear-messages)
           :schema $ quote EnumDef
         'apply-draft-op $ %{} 'CodeEntry $ :code
           quote $ defn apply-draft-op (store op)
@@ -4521,6 +4522,10 @@
               (:set-auth-nickname v) (assoc store :auth-nickname v)
               (:set-draft-text v) (assoc store :draft-text v)
               (:set-search-query v) (assoc store :search-query v)
+              (:toggle-search)
+                if (:search-open store)
+                  -> store (assoc :search-open false) (assoc :search-query |)
+                  assoc store :search-open true
               (:set-filter-kind fk) (assoc store :filter-kind fk)
               (:clear-messages)
                 -> store (assoc :error-msg |) (assoc :notice-msg |)
@@ -4528,7 +4533,7 @@
         'initial-store $ %{} 'CodeEntry $ :code
           quote $ defn initial-store ()
             fn-type $ Fn $ -> AppStore
-            AppStore :tab (TabKind :board) :auth-mode (AuthMode :login) :checking-auth true :submitting false :uploading false :upload-status | :error-msg | :notice-msg | :user None :health None :snippets ([]) :search-query | :filter-kind (FilterKind :all) :auth-username | :auth-password | :auth-invite | :auth-nickname | :draft-text |
+            AppStore :tab (TabKind :board) :auth-mode (AuthMode :login) :checking-auth true :submitting false :uploading false :upload-status | :error-msg | :notice-msg | :user None :health None :snippets ([]) :search-query | :search-open false :filter-kind (FilterKind :all) :auth-username | :auth-password | :auth-invite | :auth-nickname | :draft-text |
       :ns $ %{} 'NsEntry $ :code
         quote $ ns app.wasi.web-types $ :require
           app.wasi.domain :refer $ AuthUser HealthInfo SnippetRecord
@@ -4585,21 +4590,23 @@
         'comp-app $ %{} 'CodeEntry
           :code $ quote $ defcomp comp-app (store)
             div
-              {} $ :class-name |app-shell
+              {} $ :class-name |app-root
               comp-topbar store
-              comp-banners store
-              if (:checking-auth store)
-                div
-                  {} $ :class-name |card
-                  div $ {} (:class-name |empty-state) (:inner-text "|正在检查登录状态...")
-                match (:user store)
-                  (:none) (comp-auth-panel store)
-                  (:some _)
-                    div ({})
-                      match (:tab store)
-                        (:board) (comp-board-tab store)
-                        (:account) (comp-account-tab store)
-                      comp-mobile-tabbar store
+              div
+                {} $ :class-name |app-shell
+                comp-banners store
+                if (:checking-auth store)
+                  div
+                    {} $ :class-name |card
+                    div $ {} (:class-name |empty-state) (:inner-text "|正在检查登录状态...")
+                  match (:user store)
+                    (:none) (comp-auth-panel store)
+                    (:some _)
+                      div ({})
+                        match (:tab store)
+                          (:board) (comp-board-tab store)
+                          (:account) (comp-account-tab store)
+                        comp-mobile-tabbar store
           :schema $ quote $ Fn AppStore (-> Component) (:features :js-ffi)
         'comp-auth-panel $ %{} 'CodeEntry $ :code
           quote $ defn comp-auth-panel (store)
@@ -4695,74 +4702,76 @@
                 all-items $ :snippets store
                 filtered $ filter-snippets-loop all-items 0 (.len all-items) (:filter-kind store) (:search-query store) ([])
                 fk $ :filter-kind store
-                cos-ok? $ match (:health store)
-                  (:some h) (:cos-configured h)
-                  (:none) false
+                search-visible? $ or (:search-open store)
+                  not $ .empty? $ :search-query store
               div
                 {} $ :class-name |split-desktop
                 div
-                  {} $ :class-name |card
-                  div
-                    {} $ :class-name |row-between
-                    h2 $ {} (:class-name |card-title) (:inner-text "|快速粘贴与上传")
-                    span $ {} (:class-name |composer-status)
-                      :inner-text $ if cos-ok? "|云端存储已就绪" "|仅文本模式"
-                  span $ {}
-                  textarea $ {} (:class-name |composer-textarea) (:placeholder "|输入或粘贴文本，或直接按 Ctrl+V / ⌘V 上传截图与文件...")
+                  {} $ :class-name |composer-card
+                  textarea $ {} (:class-name |composer-textarea) (:placeholder "|输入文本，或直接 Ctrl+V / ⌘V 粘贴截图与文件...")
                     :value $ :draft-text store
                     :on-input $ on-input-op $ fn (v) (WebOp :set-draft-text v)
                   div
-                    {} $ :class-name |row-between
+                    {} $ :class-name |composer-actions
                     create-element :label
                       {} $ :class-name |file-upload-label
-                      span $ {} $ :inner-text "|上传图片 / 文件"
+                      span $ {} $ :inner-text
+                        if (:uploading store) "|上传中..." "|上传文件"
                       input $ {} (:class-name |file-input-hidden) (:type |file)
                         :disabled $ :uploading store
                         :on-change $ on-file-upload-change
-                    button $ {} (:class-name "|btn btn-primary")
+                    button $ {} (:class-name "|btn btn-primary btn-compact")
                       :disabled $ or (:submitting store)
                         .empty? $ .trim (:draft-text store) "| "
-                      :inner-text $ if (:submitting store) "|保存中..." "|保存文本"
+                      :inner-text $ if (:submitting store) "|保存中..." "|保存"
                       :on-click $ on-op $ WebOp :submit-text-snippet
                 div
                   {} $ :class-name |board-feed
                   div
-                    {} $ :class-name |feed-header
-                    span $ {} (:class-name |feed-count)
-                      :inner-text $ str "|共 " (.len filtered) "| 条"
-                    button $ {} (:class-name |action-link) (:inner-text "|刷新")
-                      :on-click $ on-op $ WebOp :refresh-snippets
-                  input $ {} (:class-name |input) (:type |search) (:placeholder "|搜索文本内容、文件名或类型...")
-                    :value $ :search-query store
-                    :on-input $ on-input-op $ fn (v) (WebOp :set-search-query v)
-                  div
-                    {} $ :class-name |row-wrap
-                    button $ {}
-                      :class-name $ if
-                        filter-eq? fk $ FilterKind :all
-                        , "|chip chip-active" |chip
-                      :inner-text "|全部"
-                      :on-click $ on-op $ WebOp :set-filter-kind (FilterKind :all)
-                    button $ {}
-                      :class-name $ if
-                        filter-eq? fk $ FilterKind :text
-                        , "|chip chip-active" |chip
-                      :inner-text "|文本"
-                      :on-click $ on-op $ WebOp :set-filter-kind (FilterKind :text)
-                    button $ {}
-                      :class-name $ if
-                        filter-eq? fk $ FilterKind :image
-                        , "|chip chip-active" |chip
-                      :inner-text "|图片"
-                      :on-click $ on-op $ WebOp :set-filter-kind (FilterKind :image)
-                    button $ {}
-                      :class-name $ if
-                        filter-eq? fk $ FilterKind :file
-                        , "|chip chip-active" |chip
-                      :inner-text "|文件"
-                      :on-click $ on-op $ WebOp :set-filter-kind (FilterKind :file)
+                    {} $ :class-name |feed-toolbar
+                    div
+                      {} $ :class-name |filter-tabs
+                      button $ {}
+                        :class-name $ if
+                          filter-eq? fk $ FilterKind :all
+                          , "|chip chip-active" |chip
+                        :inner-text "|全部"
+                        :on-click $ on-op $ WebOp :set-filter-kind (FilterKind :all)
+                      button $ {}
+                        :class-name $ if
+                          filter-eq? fk $ FilterKind :text
+                          , "|chip chip-active" |chip
+                        :inner-text "|文本"
+                        :on-click $ on-op $ WebOp :set-filter-kind (FilterKind :text)
+                      button $ {}
+                        :class-name $ if
+                          filter-eq? fk $ FilterKind :image
+                          , "|chip chip-active" |chip
+                        :inner-text "|图片"
+                        :on-click $ on-op $ WebOp :set-filter-kind (FilterKind :image)
+                      button $ {}
+                        :class-name $ if
+                          filter-eq? fk $ FilterKind :file
+                          , "|chip chip-active" |chip
+                        :inner-text "|文件"
+                        :on-click $ on-op $ WebOp :set-filter-kind (FilterKind :file)
+                    div
+                      {} $ :class-name |toolbar-right
+                      span $ {} (:class-name |feed-count)
+                        :inner-text $ str (.len filtered) "| 条"
+                      button $ {}
+                        :class-name $ if search-visible? "|action-link action-link-active" |action-link
+                        :inner-text "|搜索"
+                        :on-click $ on-op $ WebOp :toggle-search
+                      button $ {} (:class-name |action-link) (:inner-text "|刷新")
+                        :on-click $ on-op $ WebOp :refresh-snippets
+                  if search-visible?
+                    input $ {} (:class-name "|input search-input") (:type |search) (:placeholder "|筛选文本或文件名...")
+                      :value $ :search-query store
+                      :on-input $ on-input-op $ fn (v) (WebOp :set-search-query v)
+                    span $ {}
                   if (.empty? filtered)
-                    div $ {} (:class-name |empty-state) (:inner-text "|暂无匹配的剪贴板记录，粘贴文本或按 Ctrl+V / ⌘V 上传截图试试吧")
+                    div $ {} (:class-name |empty-state) (:inner-text "|暂无记录，在左侧输入或直接 Ctrl+V / ⌘V 粘贴")
                     keyed->
                       {} $ :class-name |snippet-list
                       build-snippet-cards-loop filtered 0 (.len filtered) ([])
@@ -4870,33 +4879,35 @@
               div
                 {} $ :class-name |topbar
                 div
-                  {} $ :class-name |brand
-                  span $ {} $ :class-name |brand-logo
-                  div ({})
-                    div $ {} (:class-name |brand-title) (:inner-text |Copyboard)
-                    div $ {} (:class-name |brand-sub)
-                      :inner-text $ match user-opt
-                        (:none) "|跨设备云剪贴板"
-                        (:some u)
-                          str |@ (:username u) "| · 跨设备云剪贴板"
-                match user-opt
-                  (:none)
-                    span $ {}
-                  (:some _)
-                    div
-                      {} $ :class-name |desktop-nav
-                      button $ {}
-                        :class-name $ if
-                          tab-eq? cur $ TabKind :board
-                          , "|nav-btn nav-btn-active" |nav-btn
-                        :inner-text "|剪贴板"
-                        :on-click $ on-op $ WebOp :set-tab (TabKind :board)
-                      button $ {}
-                        :class-name $ if
-                          tab-eq? cur $ TabKind :account
-                          , "|nav-btn nav-btn-active" |nav-btn
-                        :inner-text "|账号"
-                        :on-click $ on-op $ WebOp :set-tab (TabKind :account)
+                  {} $ :class-name |topbar-inner
+                  div
+                    {} $ :class-name |brand
+                    span $ {} $ :class-name |brand-logo
+                    span $ {} (:class-name |brand-title) (:inner-text |Copyboard)
+                    match user-opt
+                      (:none)
+                        span $ {}
+                      (:some u)
+                        span $ {} (:class-name |brand-user)
+                          :inner-text $ str |@ $ :username u
+                  match user-opt
+                    (:none)
+                      span $ {}
+                    (:some _)
+                      div
+                        {} $ :class-name |desktop-nav
+                        button $ {}
+                          :class-name $ if
+                            tab-eq? cur $ TabKind :board
+                            , "|nav-btn nav-btn-active" |nav-btn
+                          :inner-text "|剪贴板"
+                          :on-click $ on-op $ WebOp :set-tab (TabKind :board)
+                        button $ {}
+                          :class-name $ if
+                            tab-eq? cur $ TabKind :account
+                            , "|nav-btn nav-btn-active" |nav-btn
+                          :inner-text "|账号"
+                          :on-click $ on-op $ WebOp :set-tab (TabKind :account)
         'filter-eq? $ %{} 'CodeEntry $ :code
           quote $ defn filter-eq? (a b)
             fn-type $ Fn FilterKind FilterKind $ -> Bool
