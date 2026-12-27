@@ -1,0 +1,22 @@
+{
+  "name": "Copyboard",
+  "short_name": "Copyboard",
+  "display": "standalone",
+  "start_url": "/",
+  "theme_color": "#ffffff",
+  "background_color": "#f4f2ee",
+  "icons": [
+    {
+      "src": "./copyboard-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./copyboard-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

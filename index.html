@@ -3,8 +3,12 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#fbf8f1" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="theme-color" content="#ffffff" />
   <title>Copyboard · 跨设备云剪贴板</title>
+  <link rel="manifest" href="/manifest.json" />
   <link href="/copyboard-icon.svg" rel="icon" type="image/svg+xml" />
   <link href="/copyboard-icon.png" rel="icon" type="image/png" />
   <link href="/copyboard-icon.png" rel="apple-touch-icon" />
@@ -37,6 +41,23 @@
     }
 
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html,
+    body {
+      overscroll-behavior-y: none;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    button,
+    a,
+    .topbar,
+    .mobile-tabbar,
+    .chip,
+    .action-link {
+      user-select: none;
+      -webkit-user-select: none;
+    }
 
     body {
       margin: 0;
@@ -167,31 +188,35 @@
       right: 0;
       bottom: 0;
       z-index: 50;
-      background: rgba(255, 255, 255, 0.94);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border-top: 1px solid var(--md-outline-variant);
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border-top: 0.5px solid rgba(31, 27, 20, 0.08);
       display: grid;
       grid-template-columns: repeat(2, 1fr);
-      padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
-      gap: 4px;
+      padding: 6px 12px calc(6px + env(safe-area-inset-bottom));
+      gap: 6px;
     }
     .tab-btn {
       border: none;
       background: transparent;
       color: var(--md-on-surface-variant);
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 600;
-      padding: 2px 2px 4px;
+      padding: 2px 2px 3px;
       cursor: pointer;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 4px;
+      gap: 3px;
+      transition: transform 0.12s ease, color 0.15s ease;
+    }
+    .tab-btn:active {
+      transform: scale(0.92);
     }
     .tab-indicator {
-      width: 64px;
-      height: 30px;
+      width: 60px;
+      height: 28px;
       border-radius: var(--radius-pill);
       display: flex;
       align-items: center;
@@ -650,6 +675,21 @@
         opacity: 1;
       }
     }
+    @media (hover: none) {
+      .action-link {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 34px;
+        padding: 6px 10px;
+        opacity: 0.85;
+        transition: background 0.12s ease, transform 0.1s ease, opacity 0.12s ease;
+      }
+      .action-link:active {
+        background: rgba(31, 27, 20, 0.08);
+        transform: scale(0.96);
+      }
+    }
     .snippet-meta {
       font-size: 12px;
       color: var(--md-on-surface-variant);
@@ -701,6 +741,54 @@
       padding: 32px 18px;
       color: var(--md-on-surface-variant);
       font-size: 14px;
+    }
+
+    /* Native Mobile App Polish (< 860px) */
+    @media (max-width: 859px) {
+      body {
+        background: #f4f2ee;
+      }
+      .topbar {
+        padding-top: env(safe-area-inset-top);
+        background: rgba(255, 255, 255, 0.88);
+        backdrop-filter: saturate(180%) blur(20px);
+        -webkit-backdrop-filter: saturate(180%) blur(20px);
+        border-bottom: 0.5px solid rgba(31, 27, 20, 0.08);
+      }
+      .topbar-inner {
+        height: 50px;
+        padding: 0 14px;
+      }
+      .brand-title {
+        font-size: 17px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+      .app-shell {
+        padding: 10px 12px calc(78px + env(safe-area-inset-bottom));
+        gap: 10px;
+      }
+      input,
+      textarea,
+      .input,
+      .composer-textarea,
+      .search-input {
+        font-size: 16px;
+      }
+      .composer-textarea {
+        min-height: 56px;
+      }
+      .composer-card,
+      .snippet-card,
+      .card {
+        background: #ffffff;
+        border-color: rgba(31, 27, 20, 0.06);
+      }
+    }
+    @media (max-width: 479px) {
+      .brand-user {
+        display: none;
+      }
     }
   </style>
   <!-- Google Analytics (GA4) + Frontend Exception Tracking -->
