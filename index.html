@@ -1,22 +1,532 @@
 <!DOCTYPE html>
-<html>
-
+<html lang="zh-CN">
 <head>
-  <title>Copyboard</title>
-  <link href="https://cdn.tiye.me/logo/copyboard.png" rel="icon" type="image/png" />
-  <meta charset="utf-8">
-  <meta name="theme-color" content="#ECCE32" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no"/>
-  <link rel="manifest" href="./assets/manifest.json">
-  <link rel="stylesheet" type="text/css" href="https://cdn.tiye.me/favored-fonts/main-fonts.css">
-  <link rel="stylesheet" type="text/css" href="./assets/main.css">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#fbf8f1" />
+  <title>Copyboard · 跨设备云剪贴板</title>
+  <link href="/copyboard-icon.svg" rel="icon" type="image/svg+xml" />
+  <link href="/copyboard-icon.png" rel="icon" type="image/png" />
+  <link href="/copyboard-icon.png" rel="apple-touch-icon" />
+  <style>
+    :root {
+      /* Material Design 3 — Copyboard Warm Honey-Amber & Crisp Slate Tonal Palette */
+      --md-surface: #fbf8f1;
+      --md-surface-container-low: #ffffff;
+      --md-surface-container: #f4eee0;
+      --md-surface-container-high: #ebe2cd;
+      --md-outline-variant: rgba(66, 52, 20, 0.10);
+      --md-outline: rgba(66, 52, 20, 0.20);
+      --md-on-surface: #1f1b13;
+      --md-on-surface-variant: #615847;
+      --md-primary: #b8820a;
+      --md-primary-hover: #9a6b06;
+      --md-on-primary: #ffffff;
+      --md-primary-container: #fdecba;
+      --md-on-primary-container: #3d2a00;
+      --md-danger: #c62828;
+      --md-danger-container: #ffdad6;
+      --md-ok: #1b6d3c;
+      --md-ok-container: #dcf5e5;
+      --md-shadow-1: 0 1px 2px rgba(66, 52, 20, 0.05), 0 4px 14px rgba(66, 52, 20, 0.05);
+      --md-shadow-2: 0 3px 10px rgba(66, 52, 20, 0.08), 0 12px 28px rgba(66, 52, 20, 0.07);
+      --radius-lg: 24px;
+      --radius-md: 16px;
+      --radius-sm: 12px;
+      --radius-pill: 999px;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Inter, Roboto, sans-serif;
+      background:
+        radial-gradient(circle at 8% 0%, rgba(247, 218, 75, 0.24), transparent 40%),
+        radial-gradient(circle at 92% 8%, rgba(229, 188, 40, 0.14), transparent 36%),
+        var(--md-surface);
+      color: var(--md-on-surface);
+      line-height: 1.55;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app-shell {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 12px 14px calc(90px + env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* M3 Top App Bar */
+    .topbar {
+      background: rgba(255, 255, 255, 0.90);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--md-outline-variant);
+      border-radius: var(--radius-lg);
+      padding: 12px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: var(--md-shadow-1);
+      position: sticky;
+      top: 10px;
+      z-index: 40;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+    }
+    .brand-logo,
+    .auth-logo {
+      display: inline-block;
+      flex-shrink: 0;
+      background-repeat: no-repeat;
+      background-position: center;
+      background-size: contain;
+      background-image: url("/copyboard-icon.svg");
+    }
+    .brand-logo {
+      width: 38px;
+      height: 38px;
+      border-radius: 11px;
+      filter: drop-shadow(0 2px 6px rgba(184, 130, 10, 0.26));
+    }
+    .auth-hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    .auth-logo {
+      width: 60px;
+      height: 60px;
+      border-radius: 16px;
+      filter: drop-shadow(0 6px 14px rgba(184, 130, 10, 0.28));
+      margin-bottom: 2px;
+    }
+    .brand-title {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      line-height: 1.2;
+    }
+    .brand-sub {
+      font-size: 12px;
+      color: var(--md-on-surface-variant);
+      margin-top: 1px;
+    }
+
+    /* Desktop M3 Pill Nav */
+    .desktop-nav {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      background: var(--md-surface-container);
+      padding: 4px;
+      border-radius: var(--radius-pill);
+    }
+    .nav-btn {
+      padding: 7px 16px;
+      border-radius: var(--radius-pill);
+      border: none;
+      background: transparent;
+      color: var(--md-on-surface-variant);
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.16s ease, color 0.16s ease;
+    }
+    .nav-btn:hover { color: var(--md-on-surface); background: rgba(255, 255, 255, 0.7); }
+    .nav-btn-active {
+      background: var(--md-primary-container);
+      color: var(--md-on-primary-container);
+    }
+
+    /* Mobile M3 Bottom Navigation Bar */
+    .mobile-tabbar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 50;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-top: 1px solid var(--md-outline-variant);
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+      gap: 4px;
+    }
+    .tab-btn {
+      border: none;
+      background: transparent;
+      color: var(--md-on-surface-variant);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 2px 2px 4px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+    .tab-indicator {
+      width: 64px;
+      height: 30px;
+      border-radius: var(--radius-pill);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 15px;
+      line-height: 1;
+      transition: background 0.18s ease, color 0.18s ease;
+    }
+    .tab-btn-active {
+      color: var(--md-on-primary-container);
+    }
+    .tab-btn-active .tab-indicator {
+      background: var(--md-primary-container);
+      color: var(--md-on-primary-container);
+    }
+
+    /* Responsive Desktop Split Workspace */
+    .split-desktop {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    @media (min-width: 860px) {
+      .app-shell {
+        padding: 22px 24px 56px;
+        gap: 20px;
+      }
+      .desktop-nav { display: flex; }
+      .mobile-tabbar { display: none; }
+      .split-desktop {
+        display: grid;
+        grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+        align-items: start;
+        gap: 20px;
+      }
+    }
+
+    /* M3 Elevated Cards */
+    .card {
+      background: var(--md-surface-container-low);
+      border: 1px solid var(--md-outline-variant);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      box-shadow: var(--md-shadow-1);
+    }
+    .auth-wrap {
+      max-width: 420px;
+      width: 100%;
+      margin: 28px auto 0;
+    }
+    .auth-wrap .card {
+      padding: 26px 24px;
+      box-shadow: var(--md-shadow-2);
+    }
+    .card-title {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      margin: 0;
+    }
+    .card-sub {
+      font-size: 13px;
+      color: var(--md-on-surface-variant);
+      margin: 0;
+    }
+
+    /* M3 Segmented Control */
+    .segmented {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: var(--md-surface-container);
+      padding: 4px;
+      border-radius: var(--radius-pill);
+      gap: 4px;
+    }
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--md-on-surface-variant);
+      font-size: 14px;
+      font-weight: 600;
+      padding: 9px 12px;
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+      transition: background 0.16s ease, color 0.16s ease;
+    }
+    .seg-btn-active {
+      background: var(--md-surface-container-low);
+      color: var(--md-on-surface);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    }
+
+    /* M3 Tonal Inputs & Composer Textarea */
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .field-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--md-on-surface-variant);
+    }
+    .input,
+    .composer-textarea {
+      width: 100%;
+      padding: 12px 14px;
+      border: 1.5px solid transparent;
+      border-radius: var(--radius-md);
+      font-size: 15px;
+      font-family: inherit;
+      background: var(--md-surface-container);
+      color: var(--md-on-surface);
+      outline: none;
+      transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .composer-textarea {
+      min-height: 128px;
+      resize: vertical;
+      line-height: 1.6;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "PingFang SC", monospace;
+      font-size: 14px;
+    }
+    .input:focus,
+    .composer-textarea:focus {
+      background: #ffffff;
+      border-color: var(--md-primary);
+      box-shadow: 0 0 0 3px rgba(184, 130, 10, 0.18);
+    }
+
+    /* Hidden file input styled as M3 tonal button */
+    .file-upload-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 18px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--md-outline-variant);
+      background: var(--md-surface-container);
+      color: var(--md-on-surface);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .file-upload-label:hover { background: var(--md-surface-container-high); }
+    .file-input-hidden { display: none; }
+
+    /* M3 Filled, Tonal & Outlined Buttons */
+    .btn {
+      padding: 10px 18px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--md-outline-variant);
+      background: var(--md-surface-container);
+      color: var(--md-on-surface);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 0.15s ease, transform 0.08s ease;
+    }
+    .btn:hover:not(:disabled) { background: var(--md-surface-container-high); }
+    .btn:active:not(:disabled) { transform: scale(0.985); }
+    .btn:disabled { opacity: 0.48; cursor: not-allowed; }
+    .btn-primary {
+      background: var(--md-primary);
+      border-color: transparent;
+      color: var(--md-on-primary);
+      box-shadow: 0 3px 10px rgba(184, 130, 10, 0.28);
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--md-primary-hover); }
+    .btn-danger {
+      color: var(--md-danger);
+      border-color: transparent;
+      background: var(--md-danger-container);
+    }
+    .btn-danger:hover:not(:disabled) { filter: brightness(0.96); }
+    .btn-sm {
+      padding: 6px 12px;
+      font-size: 12.5px;
+    }
+
+    /* M3 Banners */
+    .banner {
+      padding: 12px 16px;
+      border-radius: var(--radius-md);
+      font-size: 13.5px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .banner-err {
+      background: var(--md-danger-container);
+      color: var(--md-danger);
+    }
+    .banner-ok {
+      background: var(--md-ok-container);
+      color: var(--md-ok);
+    }
+    .banner-hint {
+      background: var(--md-primary-container);
+      color: var(--md-on-primary-container);
+      font-size: 12.5px;
+      padding: 9px 13px;
+      border-radius: var(--radius-sm);
+    }
+
+    .row-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .row-between {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* Snippet Cards */
+    .snippet-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .snippet-card {
+      background: var(--md-surface-container-low);
+      border: 1px solid var(--md-outline-variant);
+      border-radius: 18px;
+      padding: 15px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: var(--md-shadow-1);
+    }
+    .snippet-text {
+      margin: 0;
+      font-size: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "PingFang SC", monospace;
+      color: var(--md-on-surface);
+      background: var(--md-surface);
+      border: 1px solid var(--md-outline-variant);
+      border-radius: var(--radius-sm);
+      padding: 11px 13px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 260px;
+      overflow-y: auto;
+      line-height: 1.55;
+    }
+    .snippet-image-link {
+      display: block;
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      background: var(--md-surface);
+      border: 1px solid var(--md-outline-variant);
+    }
+    .snippet-image {
+      display: block;
+      width: 100%;
+      max-height: 340px;
+      object-fit: contain;
+      background: var(--md-surface);
+    }
+    .snippet-file-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      background: var(--md-surface);
+      border: 1px solid var(--md-outline-variant);
+      border-radius: var(--radius-sm);
+      flex-wrap: wrap;
+    }
+    .snippet-file-name {
+      font-size: 14px;
+      font-weight: 700;
+      word-break: break-all;
+    }
+    .snippet-meta {
+      font-size: 12px;
+      color: var(--md-on-surface-variant);
+      font-variant-numeric: tabular-nums;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: var(--radius-pill);
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--md-surface-container);
+      color: var(--md-on-surface-variant);
+    }
+    .pill-primary {
+      background: var(--md-primary-container);
+      color: var(--md-on-primary-container);
+    }
+
+    /* M3 Filter Chips */
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 14px;
+      border-radius: var(--radius-pill);
+      font-size: 13px;
+      font-weight: 600;
+      background: var(--md-surface-container);
+      color: var(--md-on-surface-variant);
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .chip:hover { background: var(--md-surface-container-high); }
+    .chip-active {
+      background: var(--md-primary-container);
+      color: var(--md-on-primary-container);
+      border-color: rgba(184, 130, 10, 0.30);
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 32px 18px;
+      color: var(--md-on-surface-variant);
+      font-size: 14px;
+    }
+  </style>
+  <!-- Vite bundled entry -->
+  <script type="module" src="./client.mjs"></script>
 </head>
-
 <body>
-  <div class="app" ></div>
-
-  <script type="module" src="./client.mjs" ></script>
-
+  <div id="app">正在打开 Copyboard...</div>
 </body>
-
 </html>

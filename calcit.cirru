@@ -6,8 +6,15 @@
     :default $ {} (:init-fn 'app.client/main!) (:reload-fn 'app.client/reload!) (:target :browser)
       :modules $ []
       :type-slots $ {} $ :dispatch-op 'app.schema/UiOp
+    :http $ {} (:init-fn 'app.wasi.http/handle-request) (:mode :native) (:reload-fn 'app.wasi.http/reload!)
+      :feature-policy $ {} $ :dynamic :error
+      :modules $ []
     :server $ {} (:init-fn 'app.server/main!) (:reload-fn 'app.server/reload!) (:target :native)
       :modules $ []
+    :web $ {} (:init-fn 'app.wasi.web/main!) (:mode :js) (:reload-fn 'app.wasi.web/reload!)
+      :feature-policy $ {} $ :dynamic :error
+      :modules $ []
+      :type-slots $ {} $ :dispatch-op 'app.wasi.web-types/WebOp
   :files $ {}
     'app.client $ %{} 'FileEntry
       :defs $ {}
@@ -2432,3 +2439,2546 @@
       :ns $ %{} 'NsEntry $ :code
         quote $ ns app.updater.user $ :require
           calcit.std.hash :refer $ md5
+    'app.wasi.config $ %{} 'FileEntry
+      :defs $ {}
+        'AppConfig $ %{} 'CodeEntry
+          :code $ quote $ defstruct AppConfig (:unionid-token String) (:jwt-secret Buffer) (:session-key Buffer) (:cookie-name String)
+            :invite-code $ Option String
+            :dev-mode Bool
+            :cos-secret-id $ Option String
+            :cos-secret-key $ Option String
+            :cos-bucket $ Option String
+            :cos-region String
+            :cos-public-base-url $ Option String
+            :cos-prefix String
+          :schema $ quote StructDef
+        'build-app-config $ %{} 'CodeEntry
+          :code $ quote $ defn build-app-config
+            app-env unionid-tok jwt-sec session-key-raw invite-code cos-secret-id cos-secret-key cos-bucket cos-region cos-public-base-url cos-prefix
+            fn-type $ Fn (Option String) (Option String) (Option String) (Option String) (Option String) (Option String) (Option String) (Option String) (Option String) (Option String) (Option String)
+              -> $ Result AppConfig String
+            let
+                dev? $ dev-env? app-env
+                region $ match (non-empty-opt cos-region)
+                  (:some r) r
+                  (:none) |ap-shanghai
+                prefix $ match (non-empty-opt cos-prefix)
+                  (:some p) p
+                  (:none) |copyboard/
+              match (resolve-secret unionid-tok dev? |copyboard-dev-unionid-token-2026 |UNIONID_AUTH_TOKEN)
+                (:err msg) (Result :err msg)
+                (:ok resolved-unid)
+                  match (resolve-secret jwt-sec dev? |copyboard-dev-jwt-hs256-secret-key-2026! |APP_JWT_SECRET)
+                    (:err msg) (Result :err msg)
+                    (:ok resolved-jwt-str)
+                      let
+                          jwt-buf $ .to-utf8-bytes resolved-jwt-str
+                        if
+                          < (.len jwt-buf) 32
+                          Result :err "|APP_JWT_SECRET must be at least 32 UTF-8 bytes for HS256"
+                          match
+                            resolve-secret session-key-raw dev? |0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef |APP_SESSION_KEY
+                            (:err msg) (Result :err msg)
+                            (:ok resolved-session-raw)
+                              match (parse-session-key resolved-session-raw)
+                                (:err msg) (Result :err msg)
+                                (:ok session-buf)
+                                  Result :ok $ AppConfig :unionid-token resolved-unid :jwt-secret jwt-buf :session-key session-buf :cookie-name |copyboard_session :invite-code (non-empty-opt invite-code) :dev-mode dev? :cos-secret-id (non-empty-opt cos-secret-id) :cos-secret-key (non-empty-opt cos-secret-key) :cos-bucket (non-empty-opt cos-bucket) :cos-region region :cos-public-base-url (non-empty-opt cos-public-base-url) :cos-prefix prefix
+          :tests $ [] $ %{} 'TestEntry (:name |config-fail-closed-and-cos-defaults)
+            :code $ quote $ do
+              assert= true $ .err? $ app.wasi.config/build-app-config None None None None None None None None None None None
+              assert= true $ .err? $ app.wasi.config/build-app-config (Some |dev) None None (Some |short-key) None None None None None None None
+              match
+                app.wasi.config/build-app-config (Some |dev) None None None None None None None None None None
+                (:err msg) (raise msg)
+                (:ok cfg)
+                  do
+                    assert= true $ :dev-mode cfg
+                    assert= |copyboard_session $ :cookie-name cfg
+                    assert= 32 $ .len $ :session-key cfg
+                    assert= None $ :invite-code cfg
+                    assert= false $ app.wasi.config/cos-configured? cfg
+                    assert= |ap-shanghai $ :cos-region cfg
+                    assert= |copyboard/ $ :cos-prefix cfg
+              match
+                app.wasi.config/build-app-config (Some |prod) (Some |unid-tok) (Some |0123456789abcdef0123456789abcdef) (Some |0123456789abcdef0123456789abcdef) (Some |secret-invite) (Some |AKIDtest) (Some |KEYtest) (Some |bucket-123) (Some |ap-beijing) (Some |https://cdn.example.com) (Some |uploads/)
+                (:err msg) (raise msg)
+                (:ok cfg)
+                  do
+                    assert= false $ :dev-mode cfg
+                    assert= 32 $ .len $ :session-key cfg
+                    assert= (Some |secret-invite) (:invite-code cfg)
+                    assert= true $ app.wasi.config/cos-configured? cfg
+                    assert= |ap-beijing $ :cos-region cfg
+                    assert= |uploads/ $ :cos-prefix cfg
+            :tags $ #{} :pure
+        'cos-configured? $ %{} 'CodeEntry $ :code
+          quote $ defn cos-configured? (cfg)
+            fn-type $ Fn AppConfig $ -> Bool
+            match (:cos-secret-id cfg)
+              (:none) false
+              (:some _)
+                match (:cos-secret-key cfg)
+                  (:none) false
+                  (:some _)
+                    match (:cos-bucket cfg)
+                      (:none) false
+                      (:some _) true
+        'dev-env? $ %{} 'CodeEntry $ :code
+          quote $ defn dev-env? (env-opt)
+            fn-type $ Fn (Option String) (-> Bool)
+            match env-opt
+              (:none) false
+              (:some raw)
+                let
+                    trimmed $ .trim raw "| "
+                  or (= trimmed |dev)
+                    or (= trimmed |development) (= trimmed |local)
+        'load-app-config $ %{} 'CodeEntry $ :code
+          quote $ defn load-app-config ()
+            fn-type $ Fn
+              -> $ Result AppConfig String
+              :features :env :io
+            let
+                session-key-env $ match
+                  non-empty-opt $ get-env |APP_SESSION_KEY
+                  (:some v) (Some v)
+                  (:none) (get-env |APP_COOKIE_KEY_HEX)
+              build-app-config (get-env |APP_ENV) (get-env |UNIONID_AUTH_TOKEN) (get-env |APP_JWT_SECRET) session-key-env (get-env |APP_INVITE_CODE) (get-env |COS_SECRET_ID) (get-env |COS_SECRET_KEY) (get-env |COS_BUCKET) (get-env |COS_REGION) (get-env |COS_PUBLIC_BASE_URL) (get-env |COS_PREFIX)
+        'non-empty-opt $ %{} 'CodeEntry $ :code
+          quote $ defn non-empty-opt (opt)
+            fn-type $ Fn (Option String)
+              -> $ Option String
+            match opt
+              (:none) None
+              (:some raw)
+                let
+                    trimmed $ .trim raw "| "
+                  if (.empty? trimmed) None $ Some trimmed
+        'parse-session-key $ %{} 'CodeEntry $ :code
+          quote $ defn parse-session-key (raw)
+            fn-type $ Fn String $ -> (Result Buffer String)
+            if
+              = (.len raw) 64
+              match (hex->buffer raw)
+                (:ok buf)
+                  if
+                    = (.len buf) 32
+                    Result :ok buf
+                    Result :err "|APP_SESSION_KEY decoded hex length must be 32 bytes"
+                (:err _)
+                  Result :err "|APP_SESSION_KEY (64 chars) is not valid hexadecimal"
+              let
+                  raw-buf $ .to-utf8-bytes raw
+                if
+                  = (.len raw-buf) 32
+                  Result :ok raw-buf
+                  Result :err "|APP_SESSION_KEY must be 64 hex characters or 32 UTF-8 bytes"
+        'resolve-secret $ %{} 'CodeEntry $ :code
+          quote $ defn resolve-secret (opt dev? dev-fallback env-name)
+            fn-type $ Fn (Option String) Bool String String $ -> (Result String String)
+            match (non-empty-opt opt)
+              (:some val) (Result :ok val)
+              (:none)
+                if dev? (Result :ok dev-fallback)
+                  Result :err $ str "|missing required secret environment variable " env-name "| (set APP_ENV=dev to allow local development defaults)"
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.wasi.config $ :require
+          calcit.web.auth :refer $ hex->buffer
+    'app.wasi.cos $ %{} 'FileEntry
+      :defs $ {}
+        'CosPresignResult $ %{} 'CodeEntry
+          :code $ quote $ defstruct CosPresignResult (:upload-url String) (:public-url String) (:object-key String) (:content-type String)
+          :schema $ quote StructDef
+        'byte->hex $ %{} 'CodeEntry $ :code
+          quote $ defn byte->hex (b)
+            fn-type $ Fn Number $ -> String
+            str
+              nibble->hex-char $ floor $ / b 16
+              nibble->hex-char $ u-rem b 16
+        'byte-at $ %{} 'CodeEntry $ :code
+          quote $ defn byte-at (bs idx)
+            fn-type $ Fn (List Number) Number $ -> Number
+            match (.get bs idx)
+              (:some b) b
+              (:none) 0
+        'bytes->hex $ %{} 'CodeEntry $ :code
+          quote $ defn bytes->hex (bs)
+            fn-type $ Fn (List Number) (-> String)
+            bytes->hex-loop bs 0 (.len bs) |
+        'bytes->hex-loop $ %{} 'CodeEntry $ :code
+          quote $ defn bytes->hex-loop (bs idx n acc)
+            fn-type $ Fn (List Number) Number Number String $ -> String
+            if (>= idx n) acc $ match (.get bs idx)
+              (:none) acc
+              (:some b)
+                recur bs (+ idx 1) n $ str acc $ byte->hex b
+        'hex->bytes-loop $ %{} 'CodeEntry $ :code
+          quote $ defn hex->bytes-loop (hex idx n acc)
+            fn-type $ Fn String Number Number (List Number)
+              -> $ List Number
+            if
+              >= (+ idx 1) n
+              , acc $ let
+                  hi $ hex-nibble-val $ .slice hex idx
+                    Some $ + idx 1
+                  lo $ hex-nibble-val $ .slice hex (+ idx 1)
+                    Some $ + idx 2
+                recur hex (+ idx 2) n $ .append acc $ + (* hi 16) lo
+        'hex-nibble-val $ %{} 'CodeEntry $ :code
+          quote $ defn hex-nibble-val (ch)
+            fn-type $ Fn String $ -> Number
+            let
+                c $ get-char-code ch
+              cond
+                  and (>= c 48) (<= c 57)
+                  - c 48
+                (and (>= c 97) (<= c 102))
+                  - c 87
+                (and (>= c 65) (<= c 70))
+                  - c 55
+                true 0
+        'hmac-sha1-bytes $ %{} 'CodeEntry $ :code
+          quote $ defn hmac-sha1-bytes (key-bytes msg-bytes)
+            fn-type $ Fn (List Number) (List Number)
+              -> $ List Number
+            let
+                k0 $ if
+                  > (.len key-bytes) 64
+                  sha1-bytes key-bytes
+                  , key-bytes
+                k-block $ pad-zeros-loop k0 64
+                ipad $ xor-pad-loop k-block 54 0 $ []
+                opad $ xor-pad-loop k-block 92 0 $ []
+                inner $ sha1-bytes $ .concat ipad msg-bytes
+              sha1-bytes $ .concat opad inner
+        'hmac-sha1-hex $ %{} 'CodeEntry
+          :code $ quote $ defn hmac-sha1-hex (key-str msg-str)
+            fn-type $ Fn String String $ -> String
+            bytes->hex $ hmac-sha1-bytes (string->utf8-bytes key-str) (string->utf8-bytes msg-str)
+          :tests $ [] $ %{} 'TestEntry (:name |rfc2202-hmac-sha1-and-sha1-vectors)
+            :code $ quote $ do
+              assert= |da39a3ee5e6b4b0d3255bfef95601890afd80709 $ app.wasi.cos/sha1-hex |
+              assert= |a9993e364706816aba3e25717850c26c9cd0d89d $ app.wasi.cos/sha1-hex |abc
+              assert= |effcdf6ae5eb2fa2d27416d5f184df9c259a7c79 $ app.wasi.cos/hmac-sha1-hex |Jefe "|what do ya want for nothing?"
+              assert= |de7c9b85b8b78aa6bc8a7a36f70a90701c9db4d9 $ app.wasi.cos/hmac-sha1-hex |key "|The quick brown fox jumps over the lazy dog"
+              let
+                  k20 $ app.wasi.cos/hex->bytes-loop |0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b 0 40 $ []
+                  m-hi $ app.wasi.cos/string->utf8-bytes "|Hi There"
+                assert= |b617318655057264e28bc0b6fb378c8ef146be00 $ app.wasi.cos/bytes->hex $ app.wasi.cos/hmac-sha1-bytes k20 m-hi
+            :tags $ #{} :pure
+        'i32->u32 $ %{} 'CodeEntry $ :code
+          quote $ defn i32->u32 (x)
+            fn-type $ Fn Number $ -> Number
+            if (< x 0) (+ x 4294967296) x
+        'nibble->hex-char $ %{} 'CodeEntry $ :code
+          quote $ defn nibble->hex-char (n)
+            fn-type $ Fn Number $ -> String
+            let
+                digits |0123456789abcdef
+                i $ u-rem n 16
+              .slice digits i $ Some $ + i 1
+        'normalize-prefix $ %{} 'CodeEntry $ :code
+          quote $ defn normalize-prefix (raw)
+            fn-type $ Fn String $ -> String
+            let
+                trimmed $ .trim (.trim raw "| ") |/
+              if (.empty? trimmed) | $ str trimmed |/
+        'pad-zeros-loop $ %{} 'CodeEntry $ :code
+          quote $ defn pad-zeros-loop (bs target)
+            fn-type $ Fn (List Number) Number $ -> (List Number)
+            if
+              >= (.len bs) target
+              , bs $ recur (.append bs 0) target
+        'presign-put-url $ %{} 'CodeEntry
+          :code $ quote $ defn presign-put-url
+            secret-id secret-key bucket region public-base-opt prefix username ts-ms rand-hex file-name content-type ttl-seconds
+            fn-type $ Fn String String String String (Option String) String String Number String String String Number $ -> CosPresignResult
+            let
+                safe-user $ sanitize-filename username
+                safe-name $ sanitize-filename file-name
+                norm-prefix $ normalize-prefix prefix
+                object-key $ str norm-prefix safe-user |/ ts-ms |- rand-hex |- safe-name
+                host $ str bucket |.cos. region |.myqcloud.com
+                public-base $ match public-base-opt
+                  (:some u) (strip-trailing-slash u)
+                  (:none) (str |https:// host)
+                public-url $ str public-base |/ object-key
+                start-sec $ floor $ / ts-ms 1000
+                end-sec $ + start-sec ttl-seconds
+                key-time $ str start-sec |; end-sec
+                sign-key $ hmac-sha1-hex secret-key key-time
+                http-string $ str "|put\n/" object-key "|\n\nhost=" host "|\n"
+                string-to-sign $ str "|sha1\n" key-time "|\n" (sha1-hex http-string) "|\n"
+                signature $ hmac-sha1-hex sign-key string-to-sign
+                upload-url $ str |https:// host |/ object-key |?q-sign-algorithm=sha1&q-ak= secret-id |&q-sign-time= key-time |&q-key-time= key-time |&q-header-list=host&q-url-param-list=&q-signature= signature
+              CosPresignResult :upload-url upload-url :public-url public-url :object-key object-key :content-type content-type
+          :tests $ [] $ %{} 'TestEntry (:name |cos-v5-presigned-put-url-structure)
+            :code $ quote $ let
+                res $ app.wasi.cos/presign-put-url |AKID123 |SECRET456 |my-bucket-1250000000 |ap-shanghai (Some |https://cos-sh.tiye.me/) |copyboard/ |alice 1700000000000 |a1b2c3 "|hello world.png" |image/png 600
+              assert= |copyboard/alice/1700000000000-a1b2c3-hello_world.png $ :object-key res
+              assert= |https://cos-sh.tiye.me/copyboard/alice/1700000000000-a1b2c3-hello_world.png $ :public-url res
+              assert= |image/png $ :content-type res
+              assert= true $ .starts-with? (:upload-url res) |https://my-bucket-1250000000.cos.ap-shanghai.myqcloud.com/copyboard/alice/1700000000000-a1b2c3-hello_world.png?q-sign-algorithm=sha1&q-ak=AKID123&q-sign-time=1700000000;1700000600&q-key-time=1700000000;1700000600&q-header-list=host&q-url-param-list=&q-signature=
+            :tags $ #{} :pure
+        'safe-filename-char? $ %{} 'CodeEntry $ :code
+          quote $ defn safe-filename-char? (c)
+            fn-type $ Fn Number $ -> Bool
+            or
+              and (>= c 48) (<= c 57)
+              or
+                and (>= c 65) (<= c 90)
+                or
+                  and (>= c 97) (<= c 122)
+                  or (= c 45)
+                    or (= c 95) (= c 46)
+        'sanitize-filename $ %{} 'CodeEntry $ :code
+          quote $ defn sanitize-filename (raw)
+            fn-type $ Fn String $ -> String
+            let
+                trimmed $ .trim raw "| "
+                cleaned $ sanitize-filename-loop trimmed 0 (.len trimmed) |
+                clipped $ if
+                  > (.len cleaned) 96
+                  .slice cleaned 0 $ Some 96
+                  , cleaned
+              if
+                or (.empty? clipped)
+                  or (= clipped |.) (= clipped |..)
+                , |file clipped
+        'sanitize-filename-loop $ %{} 'CodeEntry $ :code
+          quote $ defn sanitize-filename-loop (raw idx n acc)
+            fn-type $ Fn String Number Number String $ -> String
+            if (>= idx n) acc $ let
+                ch $ .slice raw idx $ Some (+ idx 1)
+                c $ get-char-code ch
+                safe-ch $ if (safe-filename-char? c) ch |_
+              recur raw (+ idx 1) n $ str acc safe-ch
+        'sha1-blocks-loop $ %{} 'CodeEntry $ :code
+          quote $ defn sha1-blocks-loop (padded offset total h0 h1 h2 h3 h4)
+            fn-type $ Fn (List Number) Number Number Number Number Number Number Number $ -> (List Number)
+            if (>= offset total)
+              .concat
+                .concat
+                  .concat
+                    .concat (u32->be-bytes h0) (u32->be-bytes h1)
+                    u32->be-bytes h2
+                  u32->be-bytes h3
+                u32->be-bytes h4
+              let
+                  w0 $ sha1-init-words-loop padded offset 0 $ []
+                  w $ sha1-extend-words-loop w0 16
+                  res $ sha1-rounds-loop w 0 h0 h1 h2 h3 h4
+                  nh0 $ u32-add h0 $ byte-at res 0
+                  nh1 $ u32-add h1 $ byte-at res 1
+                  nh2 $ u32-add h2 $ byte-at res 2
+                  nh3 $ u32-add h3 $ byte-at res 3
+                  nh4 $ u32-add h4 $ byte-at res 4
+                recur padded (+ offset 64) total nh0 nh1 nh2 nh3 nh4
+        'sha1-bytes $ %{} 'CodeEntry $ :code
+          quote $ defn sha1-bytes (bytes)
+            fn-type $ Fn (List Number)
+              -> $ List Number
+            let
+                padded $ sha1-pad bytes
+              sha1-blocks-loop padded 0 (.len padded) 1732584193 4023233417 2562383102 271733878 3285377520
+        'sha1-extend-words-loop $ %{} 'CodeEntry $ :code
+          quote $ defn sha1-extend-words-loop (w i)
+            fn-type $ Fn (List Number) Number $ -> (List Number)
+            if (>= i 80) w $ let
+                w3 $ byte-at w $ - i 3
+                w8 $ byte-at w $ - i 8
+                w14 $ byte-at w $ - i 14
+                w16 $ byte-at w $ - i 16
+                next-w $ u32-rotl1 $ u32-xor
+                  u32-xor (u32-xor w3 w8) w14
+                  , w16
+              recur (.append w next-w) (+ i 1)
+        'sha1-hex $ %{} 'CodeEntry $ :code
+          quote $ defn sha1-hex (s)
+            fn-type $ Fn String $ -> String
+            bytes->hex $ sha1-bytes $ string->utf8-bytes s
+        'sha1-init-words-loop $ %{} 'CodeEntry $ :code
+          quote $ defn sha1-init-words-loop (padded base i acc)
+            fn-type $ Fn (List Number) Number Number (List Number)
+              -> $ List Number
+            if (>= i 16) acc $ let
+                off $ + base $ * i 4
+                b0 $ byte-at padded off
+                b1 $ byte-at padded $ + off 1
+                b2 $ byte-at padded $ + off 2
+                b3 $ byte-at padded $ + off 3
+                word $ + (* b0 16777216)
+                  + (* b1 65536)
+                    + (* b2 256) b3
+              recur padded base (+ i 1) (.append acc word)
+        'sha1-pad $ %{} 'CodeEntry $ :code
+          quote $ defn sha1-pad (bytes)
+            fn-type $ Fn (List Number)
+              -> $ List Number
+            let
+                orig-len $ .len bytes
+                bit-len $ * orig-len 8
+                with-80 $ .append bytes 128
+                r $ u-rem (.len with-80) 64
+                pad-count $ if (<= r 56) (- 56 r) (- 120 r)
+                padded $ pad-zeros-loop with-80 $ + (.len with-80) pad-count
+                hi32 $ floor $ / bit-len 4294967296
+                lo32 $ u-rem bit-len 4294967296
+              .concat
+                .concat padded $ u32->be-bytes hi32
+                u32->be-bytes lo32
+        'sha1-rounds-loop $ %{} 'CodeEntry $ :code
+          quote $ defn sha1-rounds-loop (w i a b c d e)
+            fn-type $ Fn (List Number) Number Number Number Number Number Number $ -> (List Number)
+            if (>= i 80) ([] a b c d e)
+              let
+                  f $ cond
+                      < i 20
+                      u32-or (u32-and b c)
+                        u32-and (u32-not b) d
+                    (< i 40)
+                      u32-xor (u32-xor b c) d
+                    (< i 60)
+                      u32-or
+                        u32-or (u32-and b c) (u32-and b d)
+                        u32-and c d
+                    true $ u32-xor (u32-xor b c) d
+                  k $ cond
+                      < i 20
+                      , 1518500249
+                    (< i 40) 1859775393
+                    (< i 60) 2400959708
+                    true 3395469782
+                  wi $ byte-at w i
+                  temp $ u32-mask $ + (u32-rotl5 a)
+                    + f $ + e $ + k wi
+                recur w (+ i 1) temp a (u32-rotl30 b) c d
+        'string->utf8-bytes $ %{} 'CodeEntry $ :code
+          quote $ defn string->utf8-bytes (s)
+            fn-type $ Fn String $ -> (List Number)
+            let
+                hex $ buffer->hex $ .to-utf8-bytes s
+              hex->bytes-loop hex 0 (.len hex) ([])
+        'strip-trailing-slash $ %{} 'CodeEntry $ :code
+          quote $ defn strip-trailing-slash (url)
+            fn-type $ Fn String $ -> String
+            let
+                trimmed $ .trim url "| "
+              if (.ends-with? trimmed |/)
+                recur $ .strip-suffix trimmed |/
+                , trimmed
+        'u-rem $ %{} 'CodeEntry $ :code
+          quote $ defn u-rem (x d)
+            fn-type $ Fn Number Number $ -> Number
+            - x $ *
+              floor $ / x d
+              , d
+        'u32->be-bytes $ %{} 'CodeEntry $ :code
+          quote $ defn u32->be-bytes (u)
+            fn-type $ Fn Number $ -> (List Number)
+            []
+              u-rem
+                floor $ / u 16777216
+                , 256
+              u-rem
+                floor $ / u 65536
+                , 256
+              u-rem
+                floor $ / u 256
+                , 256
+              u-rem u 256
+        'u32->i32 $ %{} 'CodeEntry $ :code
+          quote $ defn u32->i32 (x)
+            fn-type $ Fn Number $ -> Number
+            let
+                u $ u32-mask x
+              if (>= u 2147483648) (- u 4294967296) u
+        'u32-add $ %{} 'CodeEntry $ :code
+          quote $ defn u32-add (a b)
+            fn-type $ Fn Number Number $ -> Number
+            u32-mask $ + a b
+        'u32-and $ %{} 'CodeEntry $ :code
+          quote $ defn u32-and (a b)
+            fn-type $ Fn Number Number $ -> Number
+            i32->u32 $ bit-and (u32->i32 a) (u32->i32 b)
+        'u32-mask $ %{} 'CodeEntry $ :code
+          quote $ defn u32-mask (x)
+            fn-type $ Fn Number $ -> Number
+            u-rem x 4294967296
+        'u32-not $ %{} 'CodeEntry $ :code
+          quote $ defn u32-not (a)
+            fn-type $ Fn Number $ -> Number
+            i32->u32 $ bit-not $ u32->i32 a
+        'u32-or $ %{} 'CodeEntry $ :code
+          quote $ defn u32-or (a b)
+            fn-type $ Fn Number Number $ -> Number
+            i32->u32 $ bit-or (u32->i32 a) (u32->i32 b)
+        'u32-rotl1 $ %{} 'CodeEntry $ :code
+          quote $ defn u32-rotl1 (x)
+            fn-type $ Fn Number $ -> Number
+            +
+              * (u-rem x 2147483648) 2
+              floor $ / x 2147483648
+        'u32-rotl30 $ %{} 'CodeEntry $ :code
+          quote $ defn u32-rotl30 (x)
+            fn-type $ Fn Number $ -> Number
+            +
+              * (u-rem x 4) 1073741824
+              floor $ / x 4
+        'u32-rotl5 $ %{} 'CodeEntry $ :code
+          quote $ defn u32-rotl5 (x)
+            fn-type $ Fn Number $ -> Number
+            +
+              * (u-rem x 134217728) 32
+              floor $ / x 134217728
+        'u32-xor $ %{} 'CodeEntry $ :code
+          quote $ defn u32-xor (a b)
+            fn-type $ Fn Number Number $ -> Number
+            i32->u32 $ bit-xor (u32->i32 a) (u32->i32 b)
+        'xor-pad-loop $ %{} 'CodeEntry $ :code
+          quote $ defn xor-pad-loop (k-block pad-byte idx acc)
+            fn-type $ Fn (List Number) Number Number (List Number)
+              -> $ List Number
+            if (>= idx 64) acc $ let
+                b $ byte-at k-block idx
+              recur k-block pad-byte (+ idx 1)
+                .append acc $ bit-xor b pad-byte
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.wasi.cos $ :require
+          calcit.web.auth :refer $ buffer->hex
+    'app.wasi.db $ %{} 'FileEntry
+      :defs $ {}
+        'copyboard-wasi-backend $ %{} 'CodeEntry $ :code
+          quote $ defn copyboard-wasi-backend (cfg)
+            fn-type $ Fn AppConfig $ -> UnidBackend
+            wasi-backend $ with-bearer-token (default-client-config) (:unionid-token cfg)
+        'db-create-snippet $ %{} 'CodeEntry $ :code
+          quote $ defn db-create-snippet
+            backend req-id owner kind content file-name mime-type file-size object-key created-at-ms
+            fn-type $ Fn UnidBackend String String String String String String Number String Number
+              -> $ Result SnippetRecord UnidError
+              :features :io
+            let?
+                sid $ db-next-id-from-query backend (str req-id |-next-sid) "|from snippets\naggregate { max_id = max id }"
+              let
+                  s $ SnippetRecord :id sid :owner-username owner :kind kind :content content :file-name file-name :mime-type mime-type :file-size file-size :object-key object-key :created-at-ms created-at-ms
+                  q $ with-param
+                    query-request (str req-id |-ins-snippet) "|insert snippets $row\nreturning"
+                    , |row $ encode-snippet-row s
+                let?
+                    resp $ execute-backend backend q
+                  match
+                    .first $ :rows resp
+                    (:none)
+                      Result :err $ decode-err "|insert snippets returned no rows"
+                    (:some row)
+                      match (decode-snippet-row row)
+                        (:err msg)
+                          Result :err $ decode-err msg
+                        (:ok saved) (Result :ok saved)
+        'db-delete-snippet $ %{} 'CodeEntry $ :code
+          quote $ defn db-delete-snippet (backend req-id id owner)
+            fn-type $ Fn UnidBackend String Number String
+              -> $ Result Bool UnidError
+              :features :io
+            let
+                q $ with-params
+                  query-request (str req-id |-del-snippet) "|delete snippets\nfilter id == $id && owner_username == $owner\nreturning"
+                  {}
+                    |id $ unid-int id
+                    |owner $ unid-text owner
+              let?
+                  resp $ execute-backend backend q
+                Result :ok $ >
+                  .len $ :rows resp
+                  , 0
+        'db-find-user-by-username $ %{} 'CodeEntry $ :code
+          quote $ defn db-find-user-by-username (backend req-id username)
+            fn-type $ Fn UnidBackend String String
+              -> $ Result (Option UserRecord) UnidError
+              :features :io
+            let
+                q $ with-param
+                  query-request (str req-id |-find-user) "|from users\nfilter username == $username\ntake 1"
+                  , |username $ unid-text username
+              let?
+                  resp $ execute-backend backend q
+                match
+                  .first $ :rows resp
+                  (:none) (Result :ok None)
+                  (:some row)
+                    match (decode-user-row row)
+                      (:err msg)
+                        Result :err $ decode-err msg
+                      (:ok u)
+                        Result :ok $ Some u
+        'db-health $ %{} 'CodeEntry $ :code
+          quote $ defn db-health (backend)
+            fn-type $ Fn UnidBackend
+              -> $ Result HealthStatus UnidError
+              :features :io
+            health-backend backend
+        'db-insert-user $ %{} 'CodeEntry $ :code
+          quote $ defn db-insert-user (backend req-id username nickname password-hash created-at-ms)
+            fn-type $ Fn UnidBackend String String String String Number
+              -> $ Result UserRecord UnidError
+              :features :io
+            let?
+                uid $ db-next-id-from-query backend (str req-id |-next-uid) "|from users\naggregate { max_id = max id }"
+              let
+                  u $ UserRecord :id uid :username username :nickname nickname :password-hash password-hash :created-at-ms created-at-ms
+                  q $ with-param
+                    query-request (str req-id |-ins-user) "|insert users $user\nreturning"
+                    , |user $ encode-user-row u
+                let?
+                    resp $ execute-backend backend q
+                  match
+                    .first $ :rows resp
+                    (:none)
+                      Result :err $ decode-err "|insert users returned no rows"
+                    (:some row)
+                      match (decode-user-row row)
+                        (:err msg)
+                          Result :err $ decode-err msg
+                        (:ok saved) (Result :ok saved)
+        'db-list-snippets $ %{} 'CodeEntry $ :code
+          quote $ defn db-list-snippets (backend req-id owner)
+            fn-type $ Fn UnidBackend String String
+              -> $ Result (List SnippetRecord) UnidError
+              :features :io
+            let
+                q $ with-param
+                  query-request (str req-id |-list-snippets) "|from snippets\nfilter owner_username == $owner\nsort -created_at_ms"
+                  , |owner $ unid-text owner
+              match (execute-backend backend q)
+                (:err err) (Result :err err)
+                (:ok resp)
+                  decode-snippet-rows-loop (:rows resp) 0
+                    .len $ :rows resp
+                    []
+        'db-next-id-from-query $ %{} 'CodeEntry $ :code
+          quote $ defn db-next-id-from-query (backend req-id query-src)
+            fn-type $ Fn UnidBackend String String
+              -> $ Result Number UnidError
+              :features :io
+            let
+                q $ query-request req-id query-src
+              match (execute-backend backend q)
+                (:err err) (Result :err err)
+                (:ok resp)
+                  match
+                    .first $ :rows resp
+                    (:none) (Result :ok 1)
+                    (:some row)
+                      match (decode-opt-int-col row |max_id)
+                        (:err msg)
+                          Result :err $ decode-err msg
+                        (:ok max-opt)
+                          match max-opt
+                            (:none) (Result :ok 1)
+                            (:some max-val)
+                              Result :ok $ + max-val 1
+        'decode-err $ %{} 'CodeEntry $ :code
+          quote $ defn decode-err (msg)
+            fn-type $ Fn String $ -> UnidError
+            unid-error |E_DECODE msg
+        'decode-snippet-rows-loop $ %{} 'CodeEntry $ :code
+          quote $ defn decode-snippet-rows-loop (rows idx n acc)
+            fn-type $ Fn
+              List $ Map String UnidValue
+              , Number Number (List SnippetRecord)
+                -> $ Result (List SnippetRecord) UnidError
+            if (>= idx n) (Result :ok acc)
+              match (.get rows idx)
+                (:none) (Result :ok acc)
+                (:some row)
+                  match (decode-snippet-row row)
+                    (:err msg)
+                      Result :err $ decode-err msg
+                    (:ok s)
+                      recur rows (+ idx 1) n $ .append acc s
+        'unid-error->api-error $ %{} 'CodeEntry $ :code
+          quote $ defn unid-error->api-error (err req-id)
+            fn-type $ Fn UnidError String $ -> ApiError
+            let
+                code $ :code err
+                msg $ :message err
+                base $ cond
+                    or (= code |E_UNIQUE) (= code |E_CONFLICT)
+                    conflict-error msg
+                  (or (= code |E_VALIDATION) (= code |E_SYNTAX))
+                    bad-request msg
+                  true $ bad-gateway $ str "|database error (" code "|): " msg
+              with-error-request-id base req-id
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.wasi.db $ :require
+          app.wasi.config :refer $ AppConfig
+          app.wasi.domain :refer $ SnippetRecord UserRecord conflict-error decode-opt-int-col decode-snippet-row decode-user-row encode-snippet-row encode-user-row
+          calcit.web.http :refer $ ApiError bad-gateway bad-request with-error-request-id
+          unionid.client :refer $ UnidBackend execute-backend health-backend wasi-backend
+          unionid.protocol :refer $ HealthStatus UnidError query-request unid-error with-param with-params
+          unionid.wasi :refer $ default-client-config with-bearer-token
+          unionid.wire :refer $ UnidValue unid-int unid-text
+    'app.wasi.domain $ %{} 'FileEntry
+      :defs $ {}
+        'AuthUser $ %{} 'CodeEntry
+          :code $ quote $ defstruct AuthUser (:id Number) (:username String) (:nickname String) (:created-at-ms Number)
+          :schema $ quote StructDef
+        'HealthInfo $ %{} 'CodeEntry
+          :code $ quote $ defstruct HealthInfo (:ok Bool) (:service String) (:cos-configured Bool) (:db-ok Bool) (:db-read-only Bool)
+          :schema $ quote StructDef
+        'PresignInfo $ %{} 'CodeEntry
+          :code $ quote $ defstruct PresignInfo (:upload-url String) (:public-url String) (:object-key String) (:content-type String)
+          :schema $ quote StructDef
+        'SnippetRecord $ %{} 'CodeEntry
+          :code $ quote $ defstruct SnippetRecord (:id Number) (:owner-username String) (:kind String) (:content String) (:file-name String) (:mime-type String) (:file-size Number) (:object-key String) (:created-at-ms Number)
+          :schema $ quote StructDef
+        'UserRecord $ %{} 'CodeEntry
+          :code $ quote $ defstruct UserRecord (:id Number) (:username String) (:nickname String) (:password-hash String) (:created-at-ms Number)
+          :schema $ quote StructDef
+        'conflict-error $ %{} 'CodeEntry $ :code
+          quote $ defn conflict-error (msg)
+            fn-type $ Fn String $ -> ApiError
+            ApiError :status (assert-type 409 UInt16) :code |conflict :message msg :request-id None
+        'decode-opt-int-col $ %{} 'CodeEntry $ :code
+          quote $ defn decode-opt-int-col (row col)
+            fn-type $ Fn (Map String UnidValue) String $ ->
+              Result (Option Number) String
+            match (row-option row col)
+              (:err msg) (Result :err msg)
+              (:ok opt-val)
+                match opt-val
+                  (:none) (Result :ok None)
+                  (:some inner)
+                    let
+                        tmp $ {} $ |v inner
+                      match (row-safe-int tmp |v)
+                        (:err msg) (Result :err msg)
+                        (:ok n)
+                          Result :ok $ Some n
+        'decode-snippet-row $ %{} 'CodeEntry $ :code
+          quote $ defn decode-snippet-row (row)
+            fn-type $ Fn (Map String UnidValue)
+              -> $ Result SnippetRecord String
+            let?
+                id $ row-safe-int row |id
+                owner $ row-text row |owner_username
+                kind $ row-text row |kind
+                content $ row-text row |content
+                file-name $ row-text row |file_name
+                mime-type $ row-text row |mime_type
+                file-size $ row-safe-int row |file_size
+                object-key $ row-text row |object_key
+                created-at-ms $ row-safe-int row |created_at_ms
+              Result :ok $ SnippetRecord :id id :owner-username owner :kind kind :content content :file-name file-name :mime-type mime-type :file-size file-size :object-key object-key :created-at-ms created-at-ms
+        'decode-user-row $ %{} 'CodeEntry $ :code
+          quote $ defn decode-user-row (row)
+            fn-type $ Fn (Map String UnidValue)
+              -> $ Result UserRecord String
+            let?
+                id $ row-safe-int row |id
+                username $ row-text row |username
+                nickname $ row-text row |nickname
+                phc $ row-text row |password_hash
+                created-at-ms $ row-safe-int row |created_at_ms
+              Result :ok $ UserRecord :id id :username username :nickname nickname :password-hash phc :created-at-ms created-at-ms
+        'encode-snippet-row $ %{} 'CodeEntry $ :code
+          quote $ defn encode-snippet-row (s)
+            fn-type $ Fn SnippetRecord $ -> UnidValue
+            unid-record $ {}
+              |id $ unid-int $ :id s
+              |owner_username $ unid-text $ :owner-username s
+              |kind $ unid-text $ :kind s
+              |content $ unid-text $ :content s
+              |file_name $ unid-text $ :file-name s
+              |mime_type $ unid-text $ :mime-type s
+              |file_size $ unid-int $ :file-size s
+              |object_key $ unid-text $ :object-key s
+              |created_at_ms $ unid-int $ :created-at-ms s
+        'encode-user-row $ %{} 'CodeEntry $ :code
+          quote $ defn encode-user-row (u)
+            fn-type $ Fn UserRecord $ -> UnidValue
+            unid-record $ {}
+              |id $ unid-int $ :id u
+              |username $ unid-text $ :username u
+              |nickname $ unid-text $ :nickname u
+              |password_hash $ unid-text $ :password-hash u
+              |created_at_ms $ unid-int $ :created-at-ms u
+        'expect-json-object $ %{} 'CodeEntry $ :code
+          quote $ defn expect-json-object (v)
+            fn-type $ Fn JsonValue $ ->
+              Result (Map String JsonValue) String
+            match v
+              (:object m) (Result :ok m)
+              _ $ Result :err "|expected JSON object"
+        'has-whitespace-loop $ %{} 'CodeEntry $ :code
+          quote $ defn has-whitespace-loop (s idx n)
+            fn-type $ Fn String Number Number $ -> Bool
+            if (>= idx n) false $ let
+                c $ get-char-code $ .slice s idx
+                  Some $ + idx 1
+              if
+                or (= c 32)
+                  or (= c 9)
+                    or (= c 10) (= c 13)
+                , true $ recur s (+ idx 1) n
+        'json->auth-user $ %{} 'CodeEntry $ :code
+          quote $ defn json->auth-user (doc)
+            fn-type $ Fn JsonValue $ -> (Result AuthUser String)
+            let?
+                obj $ expect-json-object doc
+                id $ json-req-number obj |id
+                username $ json-req-string obj |username
+                nickname $ json-req-string obj |nickname
+                created-at-ms $ json-req-number obj |created_at_ms
+              Result :ok $ AuthUser :id id :username username :nickname nickname :created-at-ms created-at-ms
+        'json->health-info $ %{} 'CodeEntry $ :code
+          quote $ defn json->health-info (doc)
+            fn-type $ Fn JsonValue $ -> (Result HealthInfo String)
+            let?
+                obj $ expect-json-object doc
+                ok? $ json-req-bool obj |ok
+                service $ json-req-string obj |service
+                db-obj $ json-req-object obj |db
+                db-ok $ json-req-bool db-obj |ok
+                db-ro $ json-req-bool db-obj |read_only
+              Result :ok $ HealthInfo :ok ok? :service service :cos-configured (json-opt-bool obj |cos_configured false) :db-ok db-ok :db-read-only db-ro
+        'json->presign-info $ %{} 'CodeEntry $ :code
+          quote $ defn json->presign-info (doc)
+            fn-type $ Fn JsonValue $ -> (Result PresignInfo String)
+            let?
+                obj $ expect-json-object doc
+                upload-url $ json-req-string obj |upload_url
+                public-url $ json-req-string obj |public_url
+                object-key $ json-req-string obj |object_key
+                content-type $ json-req-string obj |content_type
+              Result :ok $ PresignInfo :upload-url upload-url :public-url public-url :object-key object-key :content-type content-type
+        'json->snippet $ %{} 'CodeEntry $ :code
+          quote $ defn json->snippet (doc)
+            fn-type $ Fn JsonValue $ -> (Result SnippetRecord String)
+            let?
+                obj $ expect-json-object doc
+                id $ json-req-number obj |id
+                owner $ json-req-string obj |owner_username
+                kind $ json-req-string obj |kind
+                content $ json-req-string obj |content
+                created-at-ms $ json-req-number obj |created_at_ms
+              Result :ok $ SnippetRecord :id id :owner-username owner :kind kind :content content :file-name (json-opt-string obj |file_name |) :mime-type (json-opt-string obj |mime_type |) :file-size (json-opt-number obj |file_size 0) :object-key (json-opt-string obj |object_key |) :created-at-ms created-at-ms
+        'json->snippets-loop $ %{} 'CodeEntry $ :code
+          quote $ defn json->snippets-loop (arr idx n acc)
+            fn-type $ Fn (List JsonValue) Number Number (List SnippetRecord)
+              -> $ Result (List SnippetRecord) String
+            if (>= idx n) (Result :ok acc)
+              match (.get arr idx)
+                (:none) (Result :ok acc)
+                (:some item)
+                  match (json->snippet item)
+                    (:err msg) (Result :err msg)
+                    (:ok s)
+                      recur arr (+ idx 1) n $ .append acc s
+        'json-opt-bool $ %{} 'CodeEntry $ :code
+          quote $ defn json-opt-bool (obj k fallback)
+            fn-type $ Fn (Map String JsonValue) String Bool $ -> Bool
+            match (.get obj k)
+              (:none) fallback
+              (:some v)
+                match v
+                  (:bool b) b
+                  _ fallback
+        'json-opt-number $ %{} 'CodeEntry $ :code
+          quote $ defn json-opt-number (obj k fallback)
+            fn-type $ Fn (Map String JsonValue) String Number $ -> Number
+            match (.get obj k)
+              (:none) fallback
+              (:some v)
+                match v
+                  (:number n) n
+                  _ fallback
+        'json-opt-string $ %{} 'CodeEntry $ :code
+          quote $ defn json-opt-string (obj k fallback)
+            fn-type $ Fn (Map String JsonValue) String String $ -> String
+            match (.get obj k)
+              (:none) fallback
+              (:some v)
+                match v
+                  (:string s) s
+                  _ fallback
+        'json-req-array $ %{} 'CodeEntry $ :code
+          quote $ defn json-req-array (obj k)
+            fn-type $ Fn (Map String JsonValue) String $ ->
+              Result (List JsonValue) String
+            match (.get obj k)
+              (:none)
+                Result :err $ str "|missing array field: " k
+              (:some v)
+                match v
+                  (:array xs) (Result :ok xs)
+                  _ $ Result :err $ str "|field must be array: " k
+        'json-req-bool $ %{} 'CodeEntry $ :code
+          quote $ defn json-req-bool (obj k)
+            fn-type $ Fn (Map String JsonValue) String $ -> (Result Bool String)
+            match (.get obj k)
+              (:none)
+                Result :err $ str "|missing bool field: " k
+              (:some v)
+                match v
+                  (:bool b) (Result :ok b)
+                  _ $ Result :err $ str "|field must be bool: " k
+        'json-req-number $ %{} 'CodeEntry $ :code
+          quote $ defn json-req-number (obj k)
+            fn-type $ Fn (Map String JsonValue) String $ -> (Result Number String)
+            match (.get obj k)
+              (:none)
+                Result :err $ str "|missing number field: " k
+              (:some v)
+                match v
+                  (:number n) (Result :ok n)
+                  _ $ Result :err $ str "|field must be number: " k
+        'json-req-object $ %{} 'CodeEntry $ :code
+          quote $ defn json-req-object (obj k)
+            fn-type $ Fn (Map String JsonValue) String $ ->
+              Result (Map String JsonValue) String
+            match (.get obj k)
+              (:none)
+                Result :err $ str "|missing object field: " k
+              (:some v)
+                match v
+                  (:object m) (Result :ok m)
+                  _ $ Result :err $ str "|field must be object: " k
+        'json-req-string $ %{} 'CodeEntry $ :code
+          quote $ defn json-req-string (obj k)
+            fn-type $ Fn (Map String JsonValue) String $ -> (Result String String)
+            match (.get obj k)
+              (:none)
+                Result :err $ str "|missing string field: " k
+              (:some v)
+                match v
+                  (:string s) (Result :ok s)
+                  _ $ Result :err $ str "|field must be string: " k
+        'normalize-username $ %{} 'CodeEntry $ :code
+          quote $ defn normalize-username (raw)
+            fn-type $ Fn String $ -> (Result String String)
+            let
+                trimmed $ .trim raw "| "
+                n $ .len trimmed
+              cond
+                  < n 2
+                  Result :err "|username must be at least 2 characters"
+                (> n 32) (Result :err "|username must be at most 32 characters")
+                (has-whitespace-loop trimmed 0 n) (Result :err "|username cannot contain whitespace")
+                true $ Result :ok trimmed
+        'service-unavailable-error $ %{} 'CodeEntry $ :code
+          quote $ defn service-unavailable-error (code msg)
+            fn-type $ Fn String String $ -> ApiError
+            ApiError :status (assert-type 503 UInt16) :code code :message msg :request-id None
+        'snippet->json $ %{} 'CodeEntry $ :code
+          quote $ defn snippet->json (s)
+            fn-type $ Fn SnippetRecord $ -> JsonValue
+            JsonValue :object $ {}
+              |id $ JsonValue :number $ :id s
+              |owner_username $ JsonValue :string $ :owner-username s
+              |kind $ JsonValue :string $ :kind s
+              |content $ JsonValue :string $ :content s
+              |file_name $ JsonValue :string $ :file-name s
+              |mime_type $ JsonValue :string $ :mime-type s
+              |file_size $ JsonValue :number $ :file-size s
+              |object_key $ JsonValue :string $ :object-key s
+              |created_at_ms $ JsonValue :number $ :created-at-ms s
+        'user->public-json $ %{} 'CodeEntry $ :code
+          quote $ defn user->public-json (u)
+            fn-type $ Fn UserRecord $ -> JsonValue
+            JsonValue :object $ {}
+              |id $ JsonValue :number $ :id u
+              |username $ JsonValue :string $ :username u
+              |nickname $ JsonValue :string $ :nickname u
+              |created_at_ms $ JsonValue :number $ :created-at-ms u
+        'validate-password $ %{} 'CodeEntry $ :code
+          quote $ defn validate-password (raw)
+            fn-type $ Fn String $ -> (Result String String)
+            if
+              < (.len raw) 8
+              Result :err "|password must be at least 8 characters"
+              Result :ok raw
+        'validate-snippet-content $ %{} 'CodeEntry $ :code
+          quote $ defn validate-snippet-content (raw)
+            fn-type $ Fn String $ -> (Result String String)
+            cond
+                .empty? $ .trim raw "| "
+                Result :err "|content cannot be empty"
+              (> (.len raw) 500000)
+                Result :err "|content exceeds 500000 characters"
+              true $ Result :ok raw
+        'validate-snippet-kind $ %{} 'CodeEntry $ :code
+          quote $ defn validate-snippet-kind (raw)
+            fn-type $ Fn String $ -> (Result String String)
+            let
+                trimmed $ .trim raw "| "
+              cond
+                  or (.empty? trimmed) (= trimmed |text)
+                  Result :ok |text
+                (= trimmed |image) (Result :ok |image)
+                (= trimmed |file) (Result :ok |file)
+                true $ Result :err "|kind must be one of text, image, or file"
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.wasi.domain $ :require
+          calcit.web.http :refer $ ApiError
+          unionid.wire :refer $ UnidValue row-option row-safe-int row-text unid-int unid-record unid-text
+    'app.wasi.http $ %{} 'FileEntry
+      :defs $ {}
+        'app-middlewares $ %{} 'CodeEntry $ :code
+          quote $ defn app-middlewares ()
+            fn-type $ Fn
+              -> $ List $ Fn WebContext
+                Fn WebContext (-> HttpResponse) (:features :io)
+                -> HttpResponse
+                :features :io
+              :features :io
+            let
+                cors-cfg $ CorsConfig :allowed-origins ([] |http://127.0.0.1:8080 |http://localhost:8080 |http://127.0.0.1:5173 |http://localhost:5173) :allowed-methods ([] |GET |POST |PUT |DELETE |OPTIONS) :allowed-headers ([] |Authorization |Content-Type |X-Request-Id) :exposed-headers ([] |X-Request-Id |ETag) :allow-credentials true :max-age-seconds 600
+              [] (cors-middleware cors-cfg) security-headers-middleware
+        'app-routes $ %{} 'CodeEntry
+          :code $ quote $ defn app-routes (cfg backend)
+            fn-type $ Fn AppConfig UnidBackend $ -> (List Route)
+            let
+                auth-mw $ bearer-or-cookie-auth-middleware (:jwt-secret cfg) (:session-key cfg) (:cookie-name cfg)
+                public-routes $ []
+                  Route :method (HttpMethod :get) :pattern |/health :handler $ make-health-handler cfg backend
+                  Route :method (HttpMethod :post) :pattern |/api/auth/register :handler $ make-register-handler cfg backend
+                  Route :method (HttpMethod :post) :pattern |/api/auth/login :handler $ make-login-handler cfg backend
+                  Route :method (HttpMethod :post) :pattern |/api/auth/logout :handler $ make-logout-handler cfg
+                authed-routes $ wrap-routes ([] auth-mw)
+                  []
+                    Route :method (HttpMethod :get) :pattern |/api/auth/me :handler $ make-me-handler backend
+                    Route :method (HttpMethod :get) :pattern |/api/snippets :handler $ make-list-snippets-handler backend
+                    Route :method (HttpMethod :post) :pattern |/api/snippets :handler $ make-create-snippet-handler backend
+                    Route :method (HttpMethod :delete) :pattern |/api/snippets/:id :handler $ make-delete-snippet-handler backend
+                    Route :method (HttpMethod :post) :pattern |/api/uploads/presign :handler $ make-presign-upload-handler cfg
+              .concat public-routes authed-routes
+          :tests $ []
+            %{} 'TestEntry (:name |argon2id-and-invite-code-gate)
+              :code $ quote $ do
+                match (calcit.web.auth/hash-password |super-secret-pass-2026)
+                  (:err msg) (raise msg)
+                  (:ok phc)
+                    do
+                      assert= (Result :ok true) (calcit.web.auth/verify-password |super-secret-pass-2026 phc)
+                      assert= (Result :ok false) (calcit.web.auth/verify-password |wrong-password phc)
+                let
+                    cfg-no-invite $ .unwrap $ app.wasi.config/build-app-config (Some |dev) None None None None None None None None None None
+                    cfg-with-invite $ .unwrap $ app.wasi.config/build-app-config (Some |dev) None None None (Some |INVITE-2026) None None None None None None
+                    alice-row $ {}
+                      |id $ unionid.wire/unid-int 1
+                      |username $ unionid.wire/unid-text |alice
+                      |nickname $ unionid.wire/unid-text |Alice
+                      |password_hash $ unionid.wire/unid-text |phc
+                      |created_at_ms $ unionid.wire/unid-int 1700000000000
+                    store $ -> (unionid.mock/empty-mock-store)
+                      unionid.mock/with-mock-rows "|from users\naggregate { max_id = max id }" ([]) ([])
+                      unionid.mock/with-mock-rows "|insert users $user\nreturning" ([]) ([] alice-row)
+                    backend $ unionid.client/mock-backend store
+                    reg-body $ .to-json $ JsonValue :object
+                      {}
+                        |username $ JsonValue :string |alice
+                        |password $ JsonValue :string |password1234
+                        |invite_code $ JsonValue :string |INVITE-2026
+                        |nickname $ JsonValue :string |Alice
+                    bad-invite-body $ .to-json $ JsonValue :object
+                      {}
+                        |username $ JsonValue :string |alice
+                        |password $ JsonValue :string |password1234
+                        |invite_code $ JsonValue :string |WRONG-CODE
+                    mk-req $ fn (body-str)
+                      fn-type $ Fn String $ -> HttpRequest
+                      HttpRequest :method (HttpMethod :post) :path |/api/auth/register :headers
+                        [] $ calcit.web.http/make-header |content-type |application/json
+                        , :body $ HttpBody :text body-str
+                    resp-closed $ .unwrap $ app.wasi.http/handle-request-with-backend cfg-no-invite backend (mk-req reg-body)
+                    resp-wrong $ .unwrap $ app.wasi.http/handle-request-with-backend cfg-with-invite backend (mk-req bad-invite-body)
+                    resp-ok $ .unwrap $ app.wasi.http/handle-request-with-backend cfg-with-invite backend (mk-req reg-body)
+                  assert= (assert-type 403 UInt16) (:status resp-closed)
+                  assert= (assert-type 403 UInt16) (:status resp-wrong)
+                  assert= (assert-type 201 UInt16) (:status resp-ok)
+              :tags $ #{} :io
+            %{} 'TestEntry (:name |strict-two-user-isolation-and-cos-presign)
+              :code $ quote $ let
+                  cfg-no-cos $ .unwrap $ app.wasi.config/build-app-config (Some |dev) None None None (Some |COPY-KEY) None None None None None None
+                  cfg-with-cos $ .unwrap $ app.wasi.config/build-app-config (Some |dev) None None None (Some |COPY-KEY) (Some |AKIDtest) (Some |SECRETtest) (Some |bucket-125) (Some |ap-shanghai) (Some |https://cos-sh.tiye.me) (Some |copyboard/)
+                  now-ms $ floor $ unix-time-ms
+                  p-alice $ calcit.web.auth/AuthPrincipal :subject |alice :roles ([] |user) :issued-at-ms now-ms :expires-at-ms (+ now-ms 3600000) :session-id |sess-a
+                  p-bob $ calcit.web.auth/AuthPrincipal :subject |bob :roles ([] |user) :issued-at-ms now-ms :expires-at-ms (+ now-ms 3600000) :session-id |sess-b
+                  tok-a $ .unwrap $ calcit.web.auth/sign-jwt-hs256 (:jwt-secret cfg-no-cos) p-alice
+                  tok-b $ .unwrap $ calcit.web.auth/sign-jwt-hs256 (:jwt-secret cfg-no-cos) p-bob
+                  alice-snip-row $ {}
+                    |id $ unionid.wire/unid-int 10
+                    |owner_username $ unionid.wire/unid-text |alice
+                    |kind $ unionid.wire/unid-text |text
+                    |content $ unionid.wire/unid-text |alice-secret-note
+                    |file_name $ unionid.wire/unid-text |
+                    |mime_type $ unionid.wire/unid-text |
+                    |file_size $ unionid.wire/unid-int 0
+                    |object_key $ unionid.wire/unid-text |
+                    |created_at_ms $ unionid.wire/unid-int now-ms
+                  alice-store $ -> (unionid.mock/empty-mock-store)
+                    unionid.mock/with-mock-rows "|from snippets\nfilter owner_username == $owner\nsort -created_at_ms" ([]) ([] alice-snip-row)
+                  bob-store $ -> (unionid.mock/empty-mock-store)
+                    unionid.mock/with-mock-rows "|from snippets\nfilter owner_username == $owner\nsort -created_at_ms" ([]) ([])
+                    unionid.mock/with-mock-rows "|delete snippets\nfilter id == $id && owner_username == $owner\nreturning" ([]) ([])
+                  run-req! $ fn (cfg store method path tok body-opt)
+                    fn-type $ Fn AppConfig unionid.mock/UnidMockStore HttpMethod String String (Option String) (-> HttpResponse) (:features :io)
+                    let
+                        hdrs $ [] (calcit.web.http/make-header |content-type |application/json)
+                          calcit.web.http/make-header |authorization $ str "|Bearer " tok
+                        body $ match body-opt
+                          (:none) (HttpBody :empty)
+                          (:some s) (HttpBody :text s)
+                        req $ HttpRequest :method method :path path :headers hdrs :body body
+                      .unwrap $ app.wasi.http/handle-request-with-backend cfg (unionid.client/mock-backend store) req
+                  body-text $ fn (resp)
+                    fn-type $ Fn HttpResponse $ -> String
+                    match (:body resp)
+                      (:text s) s
+                      _ |
+                  health-no-cos $ run-req! cfg-no-cos alice-store (HttpMethod :get) |/health | None
+                  health-no-cos-info $ .unwrap $ app.wasi.domain/json->health-info
+                    .unwrap $ json:parse $ body-text health-no-cos
+                  health-with-cos $ run-req! cfg-with-cos alice-store (HttpMethod :get) |/health | None
+                  health-with-cos-info $ .unwrap $ app.wasi.domain/json->health-info
+                    .unwrap $ json:parse $ body-text health-with-cos
+                  a-snips-resp $ run-req! cfg-no-cos alice-store (HttpMethod :get) |/api/snippets tok-a None
+                  a-snips-obj $ .unwrap $ app.wasi.domain/expect-json-object
+                    .unwrap $ json:parse $ body-text a-snips-resp
+                  a-snips-arr $ .unwrap $ app.wasi.domain/json-req-array a-snips-obj |snippets
+                  b-snips-resp $ run-req! cfg-no-cos bob-store (HttpMethod :get) |/api/snippets tok-b None
+                  b-snips-obj $ .unwrap $ app.wasi.domain/expect-json-object
+                    .unwrap $ json:parse $ body-text b-snips-resp
+                  b-snips-arr $ .unwrap $ app.wasi.domain/json-req-array b-snips-obj |snippets
+                  b-del-a $ run-req! cfg-no-cos bob-store (HttpMethod :delete) |/api/snippets/10 tok-b None
+                  presign-body $ Some $ .to-json
+                    JsonValue :object $ {}
+                      |file_name $ JsonValue :string |shot.png
+                      |mime_type $ JsonValue :string |image/png
+                      |file_size $ JsonValue :number 1024
+                  presign-503 $ run-req! cfg-no-cos alice-store (HttpMethod :post) |/api/uploads/presign tok-a presign-body
+                  presign-200 $ run-req! cfg-with-cos alice-store (HttpMethod :post) |/api/uploads/presign tok-a presign-body
+                  presign-info $ .unwrap $ app.wasi.domain/json->presign-info
+                    .unwrap $ json:parse $ body-text presign-200
+                assert= false $ :cos-configured health-no-cos-info
+                assert= true $ :cos-configured health-with-cos-info
+                assert= (assert-type 200 UInt16) (:status a-snips-resp)
+                assert= 1 $ .len a-snips-arr
+                assert= 0 $ .len b-snips-arr
+                assert= (assert-type 404 UInt16) (:status b-del-a)
+                assert= (assert-type 503 UInt16) (:status presign-503)
+                assert= (assert-type 200 UInt16) (:status presign-200)
+                assert= true $ .starts-with? (:object-key presign-info) |copyboard/alice/
+                assert= true $ .starts-with? (:public-url presign-info) |https://cos-sh.tiye.me/copyboard/alice/
+              :tags $ #{} :io
+        'handle-request $ %{} 'CodeEntry $ :code
+          quote $ defn handle-request (req)
+            fn-type $ Fn HttpRequest
+              -> $ Result HttpResponse String
+              :features :env :io
+            match (load-app-config)
+              (:err msg)
+                Result :ok $ error-response $ internal-error msg
+              (:ok cfg)
+                handle-request-with-backend cfg (copyboard-wasi-backend cfg) req
+        'handle-request-with-backend $ %{} 'CodeEntry $ :code
+          quote $ defn handle-request-with-backend (cfg backend req)
+            fn-type $ Fn AppConfig UnidBackend HttpRequest
+              -> $ Result HttpResponse String
+              :features :io
+            serve-http (app-middlewares) (app-routes cfg backend) req
+        'issue-auth-response $ %{} 'CodeEntry $ :code
+          quote $ defn issue-auth-response (cfg ctx status user)
+            fn-type $ Fn AppConfig WebContext UInt16 UserRecord
+              -> $ Result HttpResponse ApiError
+              :features :io
+            let
+                now-ms $ now-epoch-ms
+                principal $ AuthPrincipal :subject (:username user) :roles ([] |user) :issued-at-ms now-ms :expires-at-ms (+ now-ms 2592000000) :session-id $ :request-id ctx
+              let?
+                  jwt $ map-err->api-error
+                    sign-jwt-hs256 (:jwt-secret cfg) principal
+                    fn (msg)
+                      fn-type $ Fn String $ -> ApiError
+                      internal-error $ str "|JWT signing error: " msg
+                  sealed-sid $ map-err->api-error
+                    seal-session (:session-key cfg) (:cookie-name cfg) principal
+                    fn (msg)
+                      fn-type $ Fn String $ -> ApiError
+                      internal-error $ str "|session seal error: " msg
+                let
+                    cookie-hdr $ set-cookie-header (:cookie-name cfg) sealed-sid $ session-cookie-spec cfg
+                    payload $ JsonValue :object $ {}
+                      |ok $ JsonValue :bool true
+                      |token $ JsonValue :string jwt
+                      |user $ user->public-json user
+                  Result :ok $ with-header (json-response status payload) (:name cookie-hdr) (:value cookie-hdr)
+        'make-create-snippet-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-create-snippet-handler (backend)
+            fn-type $ Fn UnidBackend $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            authed-handler $ fn (ctx principal)
+              fn-type $ Fn WebContext AuthPrincipal
+                -> $ Result HttpResponse ApiError
+                :features :io
+              let?
+                  doc $ read-json-body (:request ctx) 524288
+                  obj $ require-json-object doc
+                  raw-kind $ json-opt-str obj |kind |text
+                  kind $ or-bad-request $ validate-snippet-kind raw-kind
+                  raw-content $ json-req-str obj |content
+                  content $ or-bad-request $ validate-snippet-content raw-content
+                  file-name $ json-opt-str obj |file_name |
+                  mime-type $ json-opt-str obj |mime_type |
+                  raw-file-size $ json-opt-int obj |file_size 0
+                  object-key $ json-opt-str obj |object_key |
+                let
+                    file-size $ if (< raw-file-size 0) 0 raw-file-size
+                  let?
+                      saved $ unid-res (:request-id ctx)
+                        db-create-snippet backend (:request-id ctx) (:subject principal) kind content file-name mime-type file-size object-key $ now-epoch-ms
+                    Result :ok $ created-json $ JsonValue :object
+                      {}
+                        |ok $ JsonValue :bool true
+                        |snippet $ snippet->json saved
+        'make-delete-snippet-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-delete-snippet-handler (backend)
+            fn-type $ Fn UnidBackend $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            authed-handler $ fn (ctx principal)
+              fn-type $ Fn WebContext AuthPrincipal
+                -> $ Result HttpResponse ApiError
+                :features :io
+              let?
+                  sid $ or-bad-request $ parse-route-id ctx
+                  deleted? $ unid-res (:request-id ctx)
+                    db-delete-snippet backend (:request-id ctx) sid $ :subject principal
+                if deleted?
+                  Result :ok $ ok-json $ JsonValue :object
+                    {}
+                      |ok $ JsonValue :bool true
+                      |deleted_id $ JsonValue :number sid
+                  Result :err $ not-found "|snippet not found"
+        'make-health-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-health-handler (cfg backend)
+            fn-type $ Fn AppConfig UnidBackend $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            result-handler $ fn (ctx)
+              fn-type $ Fn WebContext
+                -> $ Result HttpResponse ApiError
+                :features :io
+              let?
+                  st $ unid-res (:request-id ctx) (db-health backend)
+                Result :ok $ ok-json $ JsonValue :object
+                  {}
+                    |ok $ JsonValue :bool $ :ok st
+                    |service $ JsonValue :string |copyboard
+                    |cos_configured $ JsonValue :bool $ cos-configured? cfg
+                    |db $ JsonValue :object $ {}
+                      |ok $ JsonValue :bool $ :ok st
+                      |read_only $ JsonValue :bool $ :read-only st
+        'make-list-snippets-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-list-snippets-handler (backend)
+            fn-type $ Fn UnidBackend $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            authed-handler $ fn (ctx principal)
+              fn-type $ Fn WebContext AuthPrincipal
+                -> $ Result HttpResponse ApiError
+                :features :io
+              let?
+                  items $ unid-res (:request-id ctx)
+                    db-list-snippets backend (:request-id ctx) (:subject principal)
+                Result :ok $ ok-json $ JsonValue :object
+                  {}
+                    |ok $ JsonValue :bool true
+                    |snippets $ JsonValue :array $ .map items snippet->json
+        'make-login-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-login-handler (cfg backend)
+            fn-type $ Fn AppConfig UnidBackend $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            result-handler $ fn (ctx)
+              fn-type $ Fn WebContext
+                -> $ Result HttpResponse ApiError
+                :features :io
+              let?
+                  doc $ read-json-body (:request ctx) 16384
+                  obj $ require-json-object doc
+                  raw-username $ json-req-str obj |username
+                  username $ or-bad-request $ normalize-username raw-username
+                  password $ json-req-str obj |password
+                  user-opt $ unid-res (:request-id ctx)
+                    db-find-user-by-username backend (:request-id ctx) username
+                  user $ option-or-err user-opt $ unauthorized "|invalid username or password"
+                  valid? $ map-err->api-error
+                    verify-password password $ :password-hash user
+                    fn (msg)
+                      fn-type $ Fn String $ -> ApiError
+                      internal-error $ str "|password verification error: " msg
+                  _ $ if valid? (Result :ok &unit)
+                    Result :err $ unauthorized "|invalid username or password"
+                issue-auth-response cfg ctx (assert-type 200 UInt16) user
+        'make-logout-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-logout-handler (cfg)
+            fn-type $ Fn AppConfig $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            fn (ctx)
+              fn-type $ Fn WebContext (-> HttpResponse) (:features :io)
+              let
+                  clr-hdr $ clear-cookie-header (:cookie-name cfg) (session-cookie-spec cfg)
+                  body $ JsonValue :object $ {}
+                    |ok $ JsonValue :bool true
+                    |request_id $ JsonValue :string $ :request-id ctx
+                with-header (ok-json body) (:name clr-hdr) (:value clr-hdr)
+        'make-me-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-me-handler (backend)
+            fn-type $ Fn UnidBackend $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            authed-handler $ fn (ctx principal)
+              fn-type $ Fn WebContext AuthPrincipal
+                -> $ Result HttpResponse ApiError
+                :features :io
+              let?
+                  user-opt $ unid-res (:request-id ctx)
+                    db-find-user-by-username backend (:request-id ctx) (:subject principal)
+                  user $ option-or-err user-opt $ unauthorized "|user not found"
+                Result :ok $ ok-json $ JsonValue :object
+                  {}
+                    |ok $ JsonValue :bool true
+                    |user $ user->public-json user
+        'make-presign-upload-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-presign-upload-handler (cfg)
+            fn-type $ Fn AppConfig $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            authed-handler $ fn (ctx principal)
+              fn-type $ Fn WebContext AuthPrincipal
+                -> $ Result HttpResponse ApiError
+                :features :io
+              let
+                  not-configured-err $ service-unavailable-error |cos_not_configured "|尚未配置腾讯云 COS 密钥，请先填写 /Users/chenyong/services-ja/secrets/cos-upload.env 并执行 ctl sync-cos"
+                let?
+                    secret-id $ option-or-err (:cos-secret-id cfg) not-configured-err
+                    secret-key $ option-or-err (:cos-secret-key cfg) not-configured-err
+                    bucket $ option-or-err (:cos-bucket cfg) not-configured-err
+                    doc $ read-json-body (:request ctx) 16384
+                    obj $ require-json-object doc
+                    raw-name $ json-req-str obj |file_name
+                    _ $ if
+                      .empty? $ .trim raw-name "| "
+                      Result :err $ bad-request "|file_name cannot be empty"
+                      Result :ok &unit
+                    raw-mime $ json-opt-str obj |mime_type |application/octet-stream
+                    rand-buf $ map-err->api-error (secure-random-bytes 6)
+                      fn (msg)
+                        fn-type $ Fn String $ -> ApiError
+                        internal-error $ str "|random error: " msg
+                  let
+                      content-type $ if
+                        .empty? $ .trim raw-mime "| "
+                        , |application/octet-stream $ .trim raw-mime "| "
+                      rand-hex $ buffer->hex rand-buf
+                      signed $ presign-put-url secret-id secret-key bucket (:cos-region cfg) (:cos-public-base-url cfg) (:cos-prefix cfg) (:subject principal) (now-epoch-ms) rand-hex raw-name content-type 600
+                    Result :ok $ ok-json $ JsonValue :object
+                      {}
+                        |ok $ JsonValue :bool true
+                        |upload_url $ JsonValue :string $ :upload-url signed
+                        |public_url $ JsonValue :string $ :public-url signed
+                        |object_key $ JsonValue :string $ :object-key signed
+                        |content_type $ JsonValue :string $ :content-type signed
+        'make-register-handler $ %{} 'CodeEntry $ :code
+          quote $ defn make-register-handler (cfg backend)
+            fn-type $ Fn AppConfig UnidBackend $ ->
+              Fn WebContext (-> HttpResponse) (:features :io)
+            result-handler $ fn (ctx)
+              fn-type $ Fn WebContext
+                -> $ Result HttpResponse ApiError
+                :features :io
+              let?
+                  expected-invite $ option-or-err (:invite-code cfg)
+                    forbidden "|registration is closed: APP_INVITE_CODE is not configured"
+                  doc $ read-json-body (:request ctx) 16384
+                  obj $ require-json-object doc
+                  provided-invite $ map-err->api-error (json-req-str obj |invite_code)
+                    fn (_)
+                      fn-type $ Fn ApiError $ -> ApiError
+                      forbidden "|invite_code is required"
+                  _ $ if (verify-shared-secret expected-invite provided-invite) (Result :ok &unit)
+                    Result :err $ forbidden "|invalid invite_code"
+                  raw-username $ json-req-str obj |username
+                  username $ or-bad-request $ normalize-username raw-username
+                  raw-password $ json-req-str obj |password
+                  password $ or-bad-request $ validate-password raw-password
+                  raw-nick-str $ json-opt-str obj |nickname |
+                let
+                    raw-nick $ .trim raw-nick-str "| "
+                    nickname $ if (.empty? raw-nick) username raw-nick
+                  let?
+                      phc $ map-err->api-error (hash-password password)
+                        fn (msg)
+                          fn-type $ Fn String $ -> ApiError
+                          internal-error $ str "|Argon2id error: " msg
+                      saved-user $ unid-res (:request-id ctx)
+                        db-insert-user backend (:request-id ctx) username nickname phc $ now-epoch-ms
+                    issue-auth-response cfg ctx (assert-type 201 UInt16) saved-user
+        'now-epoch-ms $ %{} 'CodeEntry $ :code
+          quote $ defn now-epoch-ms ()
+            fn-type $ Fn (-> Number) (:features :io)
+            floor $ unix-time-ms
+        'parse-route-id $ %{} 'CodeEntry $ :code
+          quote $ defn parse-route-id (ctx)
+            fn-type $ Fn WebContext $ -> (Result Number String)
+            match (route-param ctx |id)
+              (:none) (Result :err "|missing ':id' route parameter")
+              (:some raw-id)
+                match (parse-strict-int raw-id)
+                  (:err msg)
+                    Result :err $ str "|invalid id: " msg
+                  (:ok n)
+                    if (< n 1) (Result :err "|id must be a positive integer") (Result :ok n)
+        'reload! $ %{} 'CodeEntry $ :code
+          quote $ defn reload! ()
+            fn-type $ Fn $ -> Unit
+            , &unit
+        'session-cookie-spec $ %{} 'CodeEntry $ :code
+          quote $ defn session-cookie-spec (cfg)
+            fn-type $ Fn AppConfig $ -> CookieSpec
+            CookieSpec :path |/ :max-age (Some 2592000) :http-only true :secure
+              not $ :dev-mode cfg
+              , :same-site $ SameSite :lax
+        'unid-res $ %{} 'CodeEntry
+          :code $ quote $ defn unid-res (req-id res)
+            map-err->api-error res $ fn (err)
+              fn-type $ Fn UnidError $ -> ApiError
+              unid-error->api-error err req-id
+          :schema $ quote $ Fn String (Result T UnidError)
+            -> $ Result T ApiError
+            :generics T
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.wasi.http $ :require
+          app.wasi.config :refer $ AppConfig cos-configured? load-app-config
+          app.wasi.cos :refer $ presign-put-url
+          app.wasi.db :refer $ copyboard-wasi-backend db-create-snippet db-delete-snippet db-find-user-by-username db-health db-insert-user db-list-snippets unid-error->api-error
+          app.wasi.domain :refer $ UserRecord normalize-username service-unavailable-error snippet->json user->public-json validate-password validate-snippet-content validate-snippet-kind
+          calcit.web.auth :refer $ AuthPrincipal buffer->hex hash-password seal-session sign-jwt-hs256 verify-password verify-shared-secret
+          calcit.web.http :refer $ ApiError CookieSpec SameSite bad-request clear-cookie-header created-json error-response forbidden internal-error json-opt-int json-opt-str json-req-str json-response map-err->api-error not-found ok-json option-or-err or-bad-request parse-strict-int read-json-body require-json-object set-cookie-header unauthorized with-header
+          calcit.web.router :refer $ CorsConfig Route WebContext authed-handler bearer-or-cookie-auth-middleware cors-middleware result-handler route-param security-headers-middleware serve-http wrap-routes
+          unionid.client :refer $ UnidBackend
+          unionid.protocol :refer $ UnidError
+    'app.wasi.web $ %{} 'FileEntry
+      :defs $ {}
+        '*paste-bound? $ %{} 'CodeEntry
+          :code $ quote $ defref *paste-bound? false
+          :schema $ quote $ Ref Bool
+        '*store $ %{} 'CodeEntry
+          :code $ quote $ defref *store (initial-store)
+          :schema $ quote $ Ref AppStore
+        'bootstrap-session! $ %{} 'CodeEntry $ :code
+          quote $ defn bootstrap-session! ()
+            fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
+            load-health!
+            fetch-me! $ fn (res)
+              fn-type $ Fn
+                Result (Option AuthUser) String
+                -> Unit
+                :features :io :js-ffi :state
+              match res
+                (:err msg)
+                  do
+                    reset! *store $ -> @*store (assoc :checking-auth false) (assoc :error-msg msg)
+                    render-app!
+                    , &unit
+                (:ok user-opt)
+                  match user-opt
+                    (:none)
+                      do
+                        reset! *store $ -> @*store (assoc :checking-auth false) (assoc :user None)
+                        render-app!
+                        , &unit
+                    (:some u) (on-authenticated! u)
+        'dispatch! $ %{} 'CodeEntry $ :code
+          quote $ defn dispatch! (op)
+            fn-type $ Fn WebOp (-> Unit) (:features :io :js-ffi :state)
+            match op
+              (:submit-auth) (handle-submit-auth!)
+              (:logout) (handle-logout!)
+              (:submit-text-snippet) (handle-submit-text!)
+              (:upload-file f) (handle-upload-file! f)
+              (:copy-text text)
+                do (copy-text! text)
+                  reset! *store $ -> @*store (assoc :notice-msg "|已复制到剪贴板") (assoc :error-msg |)
+                  render-app!
+                  , &unit
+              (:delete-snippet id) (handle-delete-snippet! id)
+              (:refresh-snippets) (load-snippets!)
+              _ $ do
+                reset! *store $ apply-draft-op @*store op
+                render-app!
+                , &unit
+            , &unit
+        'handle-delete-snippet! $ %{} 'CodeEntry $ :code
+          quote $ defn handle-delete-snippet! (id)
+            fn-type $ Fn Number (-> Unit) (:features :io :js-ffi :state)
+            delete-snippet! id $ fn (res)
+              fn-type $ Fn (Result Unit String) (-> Unit) (:features :io :js-ffi :state)
+              match res
+                (:err msg) (set-error! msg)
+                (:ok _)
+                  do
+                    reset! *store $ assoc @*store :notice-msg "|已删除片段"
+                    render-app!
+                    load-snippets!
+        'handle-logout! $ %{} 'CodeEntry $ :code
+          quote $ defn handle-logout! ()
+            fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
+            submit-logout! $ fn (res)
+              fn-type $ Fn (Result Unit String) (-> Unit) (:features :io :js-ffi :state)
+              match res
+                (:err msg) (set-error! msg)
+                (:ok _)
+                  do
+                    reset! *store $ -> (initial-store) (assoc :checking-auth false)
+                      assoc :health $ :health @*store
+                    render-app!
+                    , &unit
+        'handle-submit-auth! $ %{} 'CodeEntry $ :code
+          quote $ defn handle-submit-auth! ()
+            fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
+            let
+                s @*store
+              reset! *store $ -> s (assoc :submitting true) (assoc :error-msg |) (assoc :notice-msg |)
+              render-app!
+              submit-auth! (:auth-mode s) (:auth-username s) (:auth-password s) (:auth-invite s) (:auth-nickname s)
+                fn (res)
+                  fn-type $ Fn (Result AuthUser String) (-> Unit) (:features :io :js-ffi :state)
+                  match res
+                    (:err msg) (set-error! msg)
+                    (:ok u) (on-authenticated! u)
+        'handle-submit-text! $ %{} 'CodeEntry $ :code
+          quote $ defn handle-submit-text! ()
+            fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
+            let
+                s @*store
+                text $ :draft-text s
+              if
+                .empty? $ .trim text "| "
+                , &unit $ do
+                  reset! *store $ -> s (assoc :submitting true) (assoc :error-msg |) (assoc :notice-msg |)
+                  render-app!
+                  create-snippet! |text text | |text/plain (.len text) | $ fn (res)
+                    fn-type $ Fn (Result SnippetRecord String) (-> Unit) (:features :io :js-ffi :state)
+                    match res
+                      (:err msg) (set-error! msg)
+                      (:ok saved)
+                        do
+                          reset! *store $ -> @*store (assoc :submitting false) (assoc :draft-text |) (assoc :notice-msg "|已保存文本片段")
+                            assoc :snippets $ .prepend (:snippets @*store) saved
+                          render-app!
+                          , &unit
+        'handle-upload-file! $ %{} 'CodeEntry $ :code
+          quote $ defn handle-upload-file! (file)
+            fn-type $ Fn FileHost (-> Unit) (:features :io :js-ffi :state)
+            match (:user @*store)
+              (:none) &unit
+              (:some _)
+                let
+                    raw-name $ file.:name
+                    raw-mime $ file.:type
+                    file-size $ file.:size
+                    file-name $ if (.empty? raw-name) |pasted-file raw-name
+                    mime-type $ if (.empty? raw-mime) |application/octet-stream raw-mime
+                    kind $ if (.starts-with? mime-type |image/) |image |file
+                  reset! *store $ -> @*store (assoc :uploading true)
+                    assoc :upload-status $ str "|正在申请上传签名：" file-name
+                    assoc :error-msg |
+                    assoc :notice-msg |
+                  render-app!
+                  request-presign! file-name mime-type file-size $ fn (presign-res)
+                    fn-type $ Fn (Result PresignInfo String) (-> Unit) (:features :io :js-ffi :state)
+                    match presign-res
+                      (:err msg) (set-error! msg)
+                      (:ok info)
+                        do
+                          reset! *store $ assoc @*store :upload-status $ str "|正在直传到腾讯云 COS：" file-name
+                          render-app!
+                          upload-blob-put! (:upload-url info) (:content-type info) file $ fn (put-res)
+                            fn-type $ Fn (Result Unit String) (-> Unit) (:features :io :js-ffi :state)
+                            match put-res
+                              (:err msg) (set-error! msg)
+                              (:ok _)
+                                create-snippet! kind (:public-url info) file-name (:content-type info) file-size (:object-key info)
+                                  fn (save-res)
+                                    fn-type $ Fn (Result SnippetRecord String) (-> Unit) (:features :io :js-ffi :state)
+                                    match save-res
+                                      (:err msg) (set-error! msg)
+                                      (:ok saved)
+                                        do
+                                          reset! *store $ -> @*store (assoc :uploading false) (assoc :upload-status |)
+                                            assoc :notice-msg $ str "|已上传并保存：" file-name
+                                            assoc :snippets $ .prepend (:snippets @*store) saved
+                                          render-app!
+                                          , &unit
+        'load-health! $ %{} 'CodeEntry $ :code
+          quote $ defn load-health! ()
+            fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
+            fetch-health! $ fn (res)
+              fn-type $ Fn (Result HealthInfo String) (-> Unit) (:features :io :js-ffi :state)
+              match res
+                (:ok h)
+                  do
+                    reset! *store $ assoc @*store :health $ Some h
+                    render-app!
+                    , &unit
+                (:err _) &unit
+        'load-snippets! $ %{} 'CodeEntry $ :code
+          quote $ defn load-snippets! ()
+            fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
+            fetch-snippets! $ fn (res)
+              fn-type $ Fn
+                Result (List SnippetRecord) String
+                -> Unit
+                :features :io :js-ffi :state
+              match res
+                (:err msg) (set-error! msg)
+                (:ok items)
+                  do
+                    reset! *store $ assoc @*store :snippets items
+                    render-app!
+                    , &unit
+        'main! $ %{} 'CodeEntry $ :code
+          quote $ defn main! ()
+            fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
+            if (not @*paste-bound?)
+              do (reset! *paste-bound? true)
+                register-paste-file-listener! $ fn (f)
+                  fn-type $ Fn FileHost (-> Unit) (:features :io :js-ffi :state)
+                  handle-upload-file! f
+            render-app!
+            bootstrap-session!
+        'mount-target $ %{} 'CodeEntry $ :code
+          quote $ defn mount-target ()
+            fn-type $ Fn (-> DomElement) (:features :js-ffi)
+            .unwrap $ query-selector |#app
+        'on-authenticated! $ %{} 'CodeEntry $ :code
+          quote $ defn on-authenticated! (user)
+            fn-type $ Fn AuthUser (-> Unit) (:features :io :js-ffi :state)
+            reset! *store $ -> @*store
+              assoc :user $ Some user
+              assoc :checking-auth false
+              assoc :submitting false
+              assoc :auth-password |
+              assoc :error-msg |
+              assoc :notice-msg |
+            render-app!
+            load-snippets!
+            , &unit
+        'reload! $ %{} 'CodeEntry $ :code
+          quote $ defn reload! ()
+            fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
+            clear-cache!
+            render-app!
+        'render-app! $ %{} 'CodeEntry $ :code
+          quote $ defn render-app! ()
+            fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
+            render-with! (mount-target)
+              fn () $ comp-app @*store
+              , dispatch!
+            , &unit
+        'set-error! $ %{} 'CodeEntry $ :code
+          quote $ defn set-error! (msg)
+            fn-type $ Fn String (-> Unit) (:features :io :js-ffi :state)
+            reset! *store $ -> @*store (assoc :error-msg msg) (assoc :submitting false) (assoc :uploading false) (assoc :upload-status |)
+            render-app!
+            , &unit
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.wasi.web $ :require
+          app.wasi.domain :refer $ AuthUser HealthInfo PresignInfo SnippetRecord
+          app.wasi.web-api :refer $ copy-text! create-snippet! delete-snippet! fetch-health! fetch-me! fetch-snippets! register-paste-file-listener! request-presign! submit-auth! submit-logout! upload-blob-put!
+          app.wasi.web-types :refer $ AppStore WebOp apply-draft-op initial-store
+          app.wasi.web-ui :refer $ comp-app
+          js-ffi.browser :refer $ FileHost
+          respo.core :refer $ clear-cache! render-with!
+          respo.dom :refer $ DomElement
+          respo.ffi.browser :refer $ query-selector
+    'app.wasi.web-api $ %{} 'FileEntry
+      :defs $ {}
+        'ClipboardDataHost $ %{} 'CodeEntry
+          :code $ quote $ deftrait ClipboardDataHost
+            :files $ JsNullish browser/FileListHost
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+            :names $ {}
+          :schema $ quote Trait
+        'ClipboardEventHost $ %{} 'CodeEntry
+          :code $ quote $ deftrait ClipboardEventHost
+            :clipboard-data $ JsNullish ClipboardDataHost
+            .prevent-default! $ Fn ClipboardEventHost (-> Unit) (:features :js-ffi)
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+            :names $ {} (:clipboard-data |clipboardData) (:prevent-default! |preventDefault)
+          :schema $ quote Trait
+        'FileInputHost $ %{} 'CodeEntry
+          :code $ quote $ deftrait FileInputHost
+            :files $ JsNullish browser/FileListHost
+            :value 'String
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+            :names $ {}
+          :schema $ quote Trait
+        'copy-text! $ %{} 'CodeEntry $ :code
+          quote $ defn copy-text! (text)
+            fn-type $ Fn String (-> Unit) (:features :js-ffi)
+            browser/clipboard-write-text! text
+        'create-snippet! $ %{} 'CodeEntry $ :code
+          quote $ defn create-snippet! (kind content file-name mime-type file-size object-key on-done!)
+            fn-type $ Fn String String String String Number String
+              Fn (Result SnippetRecord String) (-> Unit) (:features :io :js-ffi :state)
+              -> Unit
+              :features :io :js-ffi :state
+            let
+                payload $ JsonValue :object $ {}
+                  |kind $ JsonValue :string kind
+                  |content $ JsonValue :string content
+                  |file_name $ JsonValue :string file-name
+                  |mime_type $ JsonValue :string mime-type
+                  |file_size $ JsonValue :number file-size
+                  |object_key $ JsonValue :string object-key
+              ajax/post-json! |/api/snippets payload $ fn (res)
+                fn-type $ Fn (Result JsonValue ajax/AjaxError) (-> Unit) (:features :io :js-ffi :state)
+                on-done! $ match res
+                  (:err err)
+                    Result :err $ :message err
+                  (:ok doc)
+                    let?
+                        obj $ expect-json-object doc
+                      match (.get obj |snippet)
+                        (:none) (Result :err "|missing snippet in response")
+                        (:some s-doc) (json->snippet s-doc)
+        'delete-snippet! $ %{} 'CodeEntry $ :code
+          quote $ defn delete-snippet! (id on-done!)
+            fn-type $ Fn Number
+              Fn (Result Unit String) (-> Unit) (:features :io :js-ffi :state)
+              -> Unit
+              :features :io :js-ffi :state
+            ajax/delete-json! (str |/api/snippets/ id)
+              fn (res)
+                fn-type $ Fn (Result JsonValue ajax/AjaxError) (-> Unit) (:features :io :js-ffi :state)
+                on-done! $ match res
+                  (:err err)
+                    Result :err $ :message err
+                  (:ok _) (Result :ok &unit)
+        'extract-first-input-file $ %{} 'CodeEntry $ :code
+          quote $ defn extract-first-input-file (raw-target)
+            fn-type $ Fn (JsNullish DomElement)
+              -> $ Option browser/FileHost
+              :features :js-ffi
+            match (js-nullish->option raw-target)
+              (:none) None
+              (:some target-obj)
+                let
+                    inp $ js-cast target-obj 'app.wasi.web-api/FileInputHost
+                  match
+                    js-nullish->option $ inp.:files
+                    (:none) None
+                    (:some file-list)
+                      if
+                        > (file-list.:length) 0
+                        js-nullish->option $ file-list .item 0
+                        , None
+        'fetch-health! $ %{} 'CodeEntry $ :code
+          quote $ defn fetch-health! (on-done!)
+            fn-type $ Fn
+              Fn (Result HealthInfo String) (-> Unit) (:features :io :js-ffi :state)
+              -> Unit
+              :features :io :js-ffi :state
+            ajax/get-json! |/health $ fn (res)
+              fn-type $ Fn (Result JsonValue ajax/AjaxError) (-> Unit) (:features :io :js-ffi :state)
+              on-done! $ match res
+                (:err err)
+                  Result :err $ :message err
+                (:ok doc) (json->health-info doc)
+        'fetch-me! $ %{} 'CodeEntry $ :code
+          quote $ defn fetch-me! (on-done!)
+            fn-type $ Fn
+              Fn
+                Result (Option AuthUser) String
+                -> Unit
+                :features :io :js-ffi :state
+              -> Unit
+              :features :io :js-ffi :state
+            ajax/get-json! |/api/auth/me $ fn (res)
+              fn-type $ Fn (Result JsonValue ajax/AjaxError) (-> Unit) (:features :io :js-ffi :state)
+              on-done! $ match res
+                (:err err)
+                  if
+                    = (:status err) 401
+                    Result :ok None
+                    Result :err $ :message err
+                (:ok doc)
+                  let?
+                      obj $ expect-json-object doc
+                    match (.get obj |user)
+                      (:none) (Result :err "|missing user in /api/auth/me")
+                      (:some u-doc)
+                        let?
+                            u $ json->auth-user u-doc
+                          Result :ok $ Some u
+        'fetch-snippets! $ %{} 'CodeEntry $ :code
+          quote $ defn fetch-snippets! (on-done!)
+            fn-type $ Fn
+              Fn
+                Result (List SnippetRecord) String
+                -> Unit
+                :features :io :js-ffi :state
+              -> Unit
+              :features :io :js-ffi :state
+            ajax/get-json! |/api/snippets $ fn (res)
+              fn-type $ Fn (Result JsonValue ajax/AjaxError) (-> Unit) (:features :io :js-ffi :state)
+              on-done! $ match res
+                (:err err)
+                  Result :err $ :message err
+                (:ok doc)
+                  let?
+                      obj $ expect-json-object doc
+                      arr $ json-req-array obj |snippets
+                    json->snippets-loop arr 0 (.len arr) ([])
+        'register-paste-file-listener! $ %{} 'CodeEntry $ :code
+          quote $ defn register-paste-file-listener! (on-file!)
+            fn-type $ Fn
+              Fn browser/FileHost (-> Unit) (:features :io :js-ffi :state)
+              -> Unit
+              :features :io :js-ffi :state
+            browser/add-event-listener! |paste $ fn (ev)
+              fn-type $ Fn browser/EventHost (-> Unit) (:features :io :js-ffi :state)
+              let
+                  cev $ js-cast ev 'app.wasi.web-api/ClipboardEventHost
+                match
+                  js-nullish->option $ cev.:clipboard-data
+                  (:none) &unit
+                  (:some cdata)
+                    match
+                      js-nullish->option $ cdata.:files
+                      (:none) &unit
+                      (:some flist)
+                        if
+                          > (flist.:length) 0
+                          match
+                            js-nullish->option $ flist .item 0
+                            (:none) &unit
+                            (:some f)
+                              do (cev .prevent-default!) (on-file! f)
+                          , &unit
+        'request-presign! $ %{} 'CodeEntry $ :code
+          quote $ defn request-presign! (file-name mime-type file-size on-done!)
+            fn-type $ Fn String String Number
+              Fn (Result PresignInfo String) (-> Unit) (:features :io :js-ffi :state)
+              -> Unit
+              :features :io :js-ffi :state
+            let
+                payload $ JsonValue :object $ {}
+                  |file_name $ JsonValue :string file-name
+                  |mime_type $ JsonValue :string mime-type
+                  |file_size $ JsonValue :number file-size
+              ajax/post-json! |/api/uploads/presign payload $ fn (res)
+                fn-type $ Fn (Result JsonValue ajax/AjaxError) (-> Unit) (:features :io :js-ffi :state)
+                on-done! $ match res
+                  (:err err)
+                    Result :err $ :message err
+                  (:ok doc) (json->presign-info doc)
+        'submit-auth! $ %{} 'CodeEntry $ :code
+          quote $ defn submit-auth! (mode username password invite-code nickname on-done!)
+            fn-type $ Fn AuthMode String String String String
+              Fn (Result AuthUser String) (-> Unit) (:features :io :js-ffi :state)
+              -> Unit
+              :features :io :js-ffi :state
+            let
+                url $ match mode
+                  (:login) |/api/auth/login
+                  (:register) |/api/auth/register
+                payload $ match mode
+                  (:login)
+                    JsonValue :object $ {}
+                      |username $ JsonValue :string username
+                      |password $ JsonValue :string password
+                  (:register)
+                    JsonValue :object $ {}
+                      |username $ JsonValue :string username
+                      |password $ JsonValue :string password
+                      |invite_code $ JsonValue :string invite-code
+                      |nickname $ JsonValue :string nickname
+              ajax/post-json! url payload $ fn (res)
+                fn-type $ Fn (Result JsonValue ajax/AjaxError) (-> Unit) (:features :io :js-ffi :state)
+                on-done! $ match res
+                  (:err err)
+                    Result :err $ :message err
+                  (:ok doc)
+                    let?
+                        obj $ expect-json-object doc
+                      match (.get obj |user)
+                        (:none) (Result :err "|missing user in auth response")
+                        (:some u-doc) (json->auth-user u-doc)
+        'submit-logout! $ %{} 'CodeEntry $ :code
+          quote $ defn submit-logout! (on-done!)
+            fn-type $ Fn
+              Fn (Result Unit String) (-> Unit) (:features :io :js-ffi :state)
+              -> Unit
+              :features :io :js-ffi :state
+            ajax/post-json! |/api/auth/logout
+              JsonValue :object $ {}
+              fn (res)
+                fn-type $ Fn (Result JsonValue ajax/AjaxError) (-> Unit) (:features :io :js-ffi :state)
+                on-done! $ match res
+                  (:err err)
+                    Result :err $ :message err
+                  (:ok _) (Result :ok &unit)
+        'upload-blob-put! $ %{} 'CodeEntry $ :code
+          quote $ defn upload-blob-put! (upload-url mime-type file on-done!)
+            fn-type $ Fn String String browser/FileHost
+              Fn (Result Unit String) (-> Unit) (:features :io :js-ffi :state)
+              -> Unit
+              :features :io :js-ffi :state
+            let
+                headers-host $ shared/headers-create
+                _ $ shared/headers-set! headers-host |Content-Type mime-type
+                fail! $ fn (raw-err)
+                  fn-type $ Fn (JsNullish JsObject) (-> Unit) (:features :io :js-ffi :state)
+                  let
+                      js-err $ shared/normalize-error raw-err
+                    on-done! $ Result :err $ str "|COS 上传网络失败: " (:message js-err)
+                fetch-result $ try-js $ js/fetch upload-url
+                  js-object (:method |PUT) (:headers headers-host) (:body file)
+              match fetch-result
+                (:err err)
+                  let
+                      js-err $ shared/normalize-error err
+                    on-done! $ Result :err $ str "|COS 上传请求失败: " (:message js-err)
+                (:ok raw-promise)
+                  let
+                      p $ js-cast (js/Promise.resolve raw-promise) 'js-ffi.ajax/AjaxPromiseHost
+                    p .then-observe!
+                      fn (raw-resp)
+                        fn-type $ Fn (JsNullish JsObject) (-> Unit) (:features :io :js-ffi :state)
+                        match
+                          try-js $ let
+                              resp $ shared/response-host raw-resp
+                              ok? $ resp.:ok?
+                              status $ resp.:status
+                            if ok?
+                              on-done! $ Result :ok &unit
+                              on-done! $ Result :err $ str "|COS 上传失败 (HTTP " status "|)"
+                          (:ok _) &unit
+                          (:err resp-err)
+                            let
+                                js-err $ shared/normalize-error resp-err
+                              on-done! $ Result :err $ str "|COS 响应解析失败: " (:message js-err)
+                      , fail!
+                    , &unit
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.wasi.web-api $ :require (js-ffi.ajax :as ajax) (js-ffi.browser :as browser) (js-ffi.shared :as shared)
+          app.wasi.domain :refer $ AuthUser HealthInfo PresignInfo SnippetRecord expect-json-object json->auth-user json->health-info json->presign-info json->snippet json->snippets-loop json-req-array
+          app.wasi.web-types :refer $ AuthMode
+          respo.dom :refer $ DomElement
+    'app.wasi.web-types $ %{} 'FileEntry
+      :defs $ {}
+        'AppStore $ %{} 'CodeEntry
+          :code $ quote $ defstruct AppStore (:tab TabKind) (:auth-mode AuthMode) (:checking-auth Bool) (:submitting Bool) (:uploading Bool) (:upload-status String) (:error-msg String) (:notice-msg String)
+            :user $ Option AuthUser
+            :health $ Option HealthInfo
+            :snippets $ List SnippetRecord
+            :search-query String
+            :filter-kind FilterKind
+            :auth-username String
+            :auth-password String
+            :auth-invite String
+            :auth-nickname String
+            :draft-text String
+          :schema $ quote StructDef
+        'AuthMode $ %{} 'CodeEntry
+          :code $ quote $ defenum AuthMode (:login) (:register)
+          :schema $ quote EnumDef
+        'FilterKind $ %{} 'CodeEntry
+          :code $ quote $ defenum FilterKind (:all) (:text) (:image) (:file)
+          :schema $ quote EnumDef
+        'TabKind $ %{} 'CodeEntry
+          :code $ quote $ defenum TabKind (:board) (:account)
+          :schema $ quote EnumDef
+        'WebOp $ %{} 'CodeEntry
+          :code $ quote $ defenum WebOp (:set-tab TabKind) (:set-auth-mode AuthMode) (:set-auth-username String) (:set-auth-password String) (:set-auth-invite String) (:set-auth-nickname String) (:submit-auth) (:logout) (:set-draft-text String) (:submit-text-snippet) (:upload-file FileHost) (:copy-text String) (:delete-snippet Number) (:set-search-query String) (:set-filter-kind FilterKind) (:refresh-snippets) (:clear-messages)
+          :schema $ quote EnumDef
+        'apply-draft-op $ %{} 'CodeEntry $ :code
+          quote $ defn apply-draft-op (store op)
+            fn-type $ Fn AppStore WebOp $ -> AppStore
+            match op
+              (:set-tab t)
+                -> store (assoc :tab t) (assoc :error-msg |) (assoc :notice-msg |)
+              (:set-auth-mode m)
+                -> store (assoc :auth-mode m) (assoc :error-msg |) (assoc :notice-msg |)
+              (:set-auth-username v) (assoc store :auth-username v)
+              (:set-auth-password v) (assoc store :auth-password v)
+              (:set-auth-invite v) (assoc store :auth-invite v)
+              (:set-auth-nickname v) (assoc store :auth-nickname v)
+              (:set-draft-text v) (assoc store :draft-text v)
+              (:set-search-query v) (assoc store :search-query v)
+              (:set-filter-kind fk) (assoc store :filter-kind fk)
+              (:clear-messages)
+                -> store (assoc :error-msg |) (assoc :notice-msg |)
+              _ store
+        'initial-store $ %{} 'CodeEntry $ :code
+          quote $ defn initial-store ()
+            fn-type $ Fn $ -> AppStore
+            AppStore :tab (TabKind :board) :auth-mode (AuthMode :login) :checking-auth true :submitting false :uploading false :upload-status | :error-msg | :notice-msg | :user None :health None :snippets ([]) :search-query | :filter-kind (FilterKind :all) :auth-username | :auth-password | :auth-invite | :auth-nickname | :draft-text |
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.wasi.web-types $ :require
+          app.wasi.domain :refer $ AuthUser HealthInfo SnippetRecord
+          js-ffi.browser :refer $ FileHost
+    'app.wasi.web-ui $ %{} 'FileEntry
+      :defs $ {}
+        'build-snippet-cards-loop $ %{} 'CodeEntry $ :code
+          quote $ defn build-snippet-cards-loop (items idx n acc)
+            fn-type $ Fn (List SnippetRecord) Number Number (List ChildPair)
+              -> $ List ChildPair
+            if (>= idx n) acc $ match (.get items idx)
+              (:none) acc
+              (:some s)
+                let
+                    card $ keyed-element
+                      str |snip- $ :id s
+                      comp-snippet-card s
+                  recur items (+ idx 1) n $ .append acc card
+        'comp-account-tab $ %{} 'CodeEntry $ :code
+          quote $ defn comp-account-tab (store)
+            fn-type $ Fn AppStore $ -> Element
+            let
+                user-opt $ :user store
+                health-opt $ :health store
+              div
+                {} $ :class-name |card
+                h2 $ {} (:class-name |card-title) (:inner-text "|账号与服务状态")
+                match user-opt
+                  (:none)
+                    p $ {} (:class-name |card-sub) (:inner-text "|未登录")
+                  (:some u)
+                    div
+                      {} $ :class-name |field
+                      div $ {} $ :inner-text
+                        str "|用户名：" $ :username u
+                      div $ {} $ :inner-text
+                        str "|昵称：" $ :nickname u
+                      div $ {} (:class-name |snippet-meta)
+                        :inner-text $ str "|注册时间：" $ format-time-ms (:created-at-ms u)
+                match health-opt
+                  (:none)
+                    span $ {}
+                  (:some h)
+                    div
+                      {} $ :class-name |row-wrap
+                      span $ {} (:class-name |pill)
+                        :inner-text $ str "|数据库：" $ if (:db-ok h) "|正常" "|异常"
+                      span $ {} (:class-name |pill)
+                        :inner-text $ str "|COS 直传：" $ if (:cos-configured h) "|已配置" "|未配置"
+                div
+                  {} $ :class-name |row-wrap
+                  button $ {} (:class-name "|btn btn-danger") (:inner-text "|退出登录")
+                    :on-click $ on-op $ WebOp :logout
+        'comp-app $ %{} 'CodeEntry
+          :code $ quote $ defcomp comp-app (store)
+            div
+              {} $ :class-name |app-shell
+              comp-topbar store
+              comp-banners store
+              if (:checking-auth store)
+                div
+                  {} $ :class-name |card
+                  div $ {} (:class-name |empty-state) (:inner-text "|正在检查登录状态...")
+                match (:user store)
+                  (:none) (comp-auth-panel store)
+                  (:some _)
+                    div ({})
+                      match (:tab store)
+                        (:board) (comp-board-tab store)
+                        (:account) (comp-account-tab store)
+                      comp-mobile-tabbar store
+          :schema $ quote $ Fn AppStore (-> Component) (:features :js-ffi)
+        'comp-auth-panel $ %{} 'CodeEntry $ :code
+          quote $ defn comp-auth-panel (store)
+            fn-type $ Fn AppStore $ -> Element
+            let
+                reg? $ match (:auth-mode store)
+                  (:register) true
+                  (:login) false
+              div
+                {} $ :class-name |auth-wrap
+                div
+                  {} $ :class-name |card
+                  div
+                    {} $ :class-name |auth-hero
+                    span $ {} $ :class-name |auth-logo
+                    h1 $ {} (:class-name |card-title) (:inner-text |Copyboard)
+                    p $ {} (:class-name |card-sub) (:inner-text "|文本、图片与文件跨设备云剪贴板")
+                  div
+                    {} $ :class-name |segmented
+                    button $ {}
+                      :class-name $ if reg? |seg-btn "|seg-btn seg-btn-active"
+                      :inner-text "|登录"
+                      :on-click $ on-op $ WebOp :set-auth-mode (AuthMode :login)
+                    button $ {}
+                      :class-name $ if reg? "|seg-btn seg-btn-active" |seg-btn
+                      :inner-text "|注册"
+                      :on-click $ on-op $ WebOp :set-auth-mode (AuthMode :register)
+                  div
+                    {} $ :class-name |field
+                    span $ {} (:class-name |field-label) (:inner-text "|用户名")
+                    input $ {} (:class-name |input) (:type |text) (:placeholder "|输入用户名（2-32 字符）")
+                      :value $ :auth-username store
+                      :on-input $ on-input-op $ fn (v) (WebOp :set-auth-username v)
+                  div
+                    {} $ :class-name |field
+                    span $ {} (:class-name |field-label) (:inner-text "|密码")
+                    input $ {} (:class-name |input) (:type |password) (:placeholder "|至少 8 位密码")
+                      :value $ :auth-password store
+                      :on-input $ on-input-op $ fn (v) (WebOp :set-auth-password v)
+                  if (not reg?)
+                    span $ {}
+                    div
+                      {} $ :class-name |field
+                      span $ {} (:class-name |field-label) (:inner-text "|昵称（可选）")
+                      input $ {} (:class-name |input) (:type |text) (:placeholder "|显示名称")
+                        :value $ :auth-nickname store
+                        :on-input $ on-input-op $ fn (v) (WebOp :set-auth-nickname v)
+                  if (not reg?)
+                    span $ {}
+                    div
+                      {} $ :class-name |field
+                      span $ {} (:class-name |field-label) (:inner-text "|邀请码")
+                      input $ {} (:class-name |input) (:type |text) (:placeholder "|输入注册邀请码")
+                        :value $ :auth-invite store
+                        :on-input $ on-input-op $ fn (v) (WebOp :set-auth-invite v)
+                  button $ {} (:class-name "|btn btn-primary")
+                    :disabled $ :submitting store
+                    :inner-text $ if (:submitting store) "|处理中..." $ if reg? "|注册并进入" "|登录"
+                    :on-click $ on-op $ WebOp :submit-auth
+        'comp-banners $ %{} 'CodeEntry $ :code
+          quote $ defn comp-banners (store)
+            fn-type $ Fn AppStore $ -> Element
+            div ({})
+              if
+                .empty? $ :error-msg store
+                span $ {}
+                div
+                  {} $ :class-name "|banner banner-err"
+                  span $ {} $ :inner-text (:error-msg store)
+                  button $ {} (:class-name "|btn btn-sm") (:inner-text "|关闭")
+                    :on-click $ on-op $ WebOp :clear-messages
+              if
+                .empty? $ :notice-msg store
+                span $ {}
+                div
+                  {} $ :class-name "|banner banner-ok"
+                  span $ {} $ :inner-text (:notice-msg store)
+                  button $ {} (:class-name "|btn btn-sm") (:inner-text "|好")
+                    :on-click $ on-op $ WebOp :clear-messages
+              if
+                not $ :uploading store
+                span $ {}
+                div
+                  {} $ :class-name "|banner banner-hint"
+                  span $ {} $ :inner-text
+                    if
+                      .empty? $ :upload-status store
+                      , "|正在上传到腾讯云 COS..." $ :upload-status store
+        'comp-board-tab $ %{} 'CodeEntry $ :code
+          quote $ defn comp-board-tab (store)
+            fn-type $ Fn AppStore $ -> Element
+            let
+                all-items $ :snippets store
+                filtered $ filter-snippets-loop all-items 0 (.len all-items) (:filter-kind store) (:search-query store) ([])
+                fk $ :filter-kind store
+                cos-ok? $ match (:health store)
+                  (:some h) (:cos-configured h)
+                  (:none) false
+              div
+                {} $ :class-name |split-desktop
+                div
+                  {} $ :class-name |card
+                  div
+                    {} $ :class-name |row-between
+                    h2 $ {} (:class-name |card-title) (:inner-text "|快速粘贴与上传")
+                    span $ {} (:class-name |pill)
+                      :inner-text $ if cos-ok? "|COS 上传就绪" "|COS 未配置"
+                  div $ {} (:class-name |banner-hint) (:inner-text "|提示：随时按 Ctrl+V / ⌘V 即可直接粘贴截图或文件上传到云端")
+                  textarea $ {} (:class-name |composer-textarea) (:placeholder "|输入或粘贴文本片段...")
+                    :value $ :draft-text store
+                    :on-input $ on-input-op $ fn (v) (WebOp :set-draft-text v)
+                  div
+                    {} $ :class-name |row-between
+                    create-element :label
+                      {} $ :class-name |file-upload-label
+                      span $ {} $ :inner-text "|上传图片 / 文件"
+                      input $ {} (:class-name |file-input-hidden) (:type |file)
+                        :disabled $ :uploading store
+                        :on-change $ on-file-upload-change
+                    button $ {} (:class-name "|btn btn-primary")
+                      :disabled $ or (:submitting store)
+                        .empty? $ .trim (:draft-text store) "| "
+                      :inner-text $ if (:submitting store) "|保存中..." "|保存文本"
+                      :on-click $ on-op $ WebOp :submit-text-snippet
+                div
+                  {} $ :class-name |card
+                  div
+                    {} $ :class-name |row-between
+                    h2 $ {} (:class-name |card-title)
+                      :inner-text $ str "|剪贴板记录 (" (.len filtered) "|)"
+                    button $ {} (:class-name "|btn btn-sm") (:inner-text "|刷新")
+                      :on-click $ on-op $ WebOp :refresh-snippets
+                  input $ {} (:class-name |input) (:type |search) (:placeholder "|搜索文本内容、文件名或类型...")
+                    :value $ :search-query store
+                    :on-input $ on-input-op $ fn (v) (WebOp :set-search-query v)
+                  div
+                    {} $ :class-name |row-wrap
+                    button $ {}
+                      :class-name $ if
+                        filter-eq? fk $ FilterKind :all
+                        , "|chip chip-active" |chip
+                      :inner-text "|全部"
+                      :on-click $ on-op $ WebOp :set-filter-kind (FilterKind :all)
+                    button $ {}
+                      :class-name $ if
+                        filter-eq? fk $ FilterKind :text
+                        , "|chip chip-active" |chip
+                      :inner-text "|文本"
+                      :on-click $ on-op $ WebOp :set-filter-kind (FilterKind :text)
+                    button $ {}
+                      :class-name $ if
+                        filter-eq? fk $ FilterKind :image
+                        , "|chip chip-active" |chip
+                      :inner-text "|图片"
+                      :on-click $ on-op $ WebOp :set-filter-kind (FilterKind :image)
+                    button $ {}
+                      :class-name $ if
+                        filter-eq? fk $ FilterKind :file
+                        , "|chip chip-active" |chip
+                      :inner-text "|文件"
+                      :on-click $ on-op $ WebOp :set-filter-kind (FilterKind :file)
+                  if (.empty? filtered)
+                    div $ {} (:class-name |empty-state) (:inner-text "|暂无匹配的剪贴板记录，粘贴文本或按 Ctrl+V / ⌘V 上传截图试试吧")
+                    keyed->
+                      {} $ :class-name |snippet-list
+                      build-snippet-cards-loop filtered 0 (.len filtered) ([])
+        'comp-mobile-tabbar $ %{} 'CodeEntry $ :code
+          quote $ defn comp-mobile-tabbar (store)
+            fn-type $ Fn AppStore $ -> Element
+            let
+                cur $ :tab store
+              div
+                {} $ :class-name |mobile-tabbar
+                button
+                  {}
+                    :class-name $ if
+                      tab-eq? cur $ TabKind :board
+                      , "|tab-btn tab-btn-active" |tab-btn
+                    :on-click $ on-op $ WebOp :set-tab (TabKind :board)
+                  span $ {} (:class-name |tab-indicator) (:inner-text "|📋")
+                  span $ {} $ :inner-text "|剪贴板"
+                button
+                  {}
+                    :class-name $ if
+                      tab-eq? cur $ TabKind :account
+                      , "|tab-btn tab-btn-active" |tab-btn
+                    :on-click $ on-op $ WebOp :set-tab (TabKind :account)
+                  span $ {} (:class-name |tab-indicator) (:inner-text "|👤")
+                  span $ {} $ :inner-text "|账号"
+        'comp-snippet-card $ %{} 'CodeEntry $ :code
+          quote $ defn comp-snippet-card (s)
+            fn-type $ Fn SnippetRecord $ -> Element
+            let
+                kind $ :kind s
+                size-str $ format-file-size $ :file-size s
+                time-str $ format-time-ms $ :created-at-ms s
+                kind-label $ cond
+                    = kind |image
+                    , "|图片"
+                  (= kind |file) "|文件"
+                  true "|文本"
+              div
+                {} $ :class-name |snippet-card
+                div
+                  {} $ :class-name |row-between
+                  div
+                    {} $ :class-name |row-wrap
+                    span $ {}
+                      :class-name $ if (= kind |text) |pill "|pill pill-primary"
+                      :inner-text kind-label
+                    if
+                      .empty? $ :file-name s
+                      span $ {}
+                      span $ {} (:class-name |snippet-meta)
+                        :inner-text $ :file-name s
+                    if (.empty? size-str)
+                      span $ {}
+                      span $ {} (:class-name |snippet-meta) (:inner-text size-str)
+                  span $ {} (:class-name |snippet-meta) (:inner-text time-str)
+                cond
+                    = kind |image
+                    a
+                      {} (:class-name |snippet-image-link)
+                        :href $ :content s
+                        :target |_blank
+                        :rel "|noopener noreferrer"
+                      img $ {} (:class-name |snippet-image)
+                        :src $ :content s
+                        :alt $ if
+                          .empty? $ :file-name s
+                          , |image $ :file-name s
+                  (= kind |file)
+                    div
+                      {} $ :class-name |snippet-file-box
+                      div ({})
+                        div $ {} (:class-name |snippet-file-name)
+                          :inner-text $ if
+                            .empty? $ :file-name s
+                            , "|未命名文件" $ :file-name s
+                        if
+                          .empty? $ :mime-type s
+                          span $ {}
+                          div $ {} (:class-name |snippet-meta)
+                            :inner-text $ :mime-type s
+                      a $ {} (:class-name "|btn btn-sm btn-primary")
+                        :href $ :content s
+                        :target |_blank
+                        :rel "|noopener noreferrer"
+                        :inner-text "|下载文件"
+                  true $ pre $ {} (:class-name |snippet-text)
+                    :inner-text $ :content s
+                div
+                  {} $ :class-name |row-between
+                  div
+                    {} $ :class-name |row-wrap
+                    button $ {} (:class-name "|btn btn-sm btn-primary")
+                      :inner-text $ if (= kind |text) "|一键复制" "|复制链接"
+                      :on-click $ on-op $ WebOp :copy-text (:content s)
+                    if (= kind |text)
+                      span $ {}
+                      a $ {} (:class-name "|btn btn-sm")
+                        :href $ :content s
+                        :target |_blank
+                        :rel "|noopener noreferrer"
+                        :inner-text "|新窗口打开"
+                  button $ {} (:class-name "|btn btn-sm btn-danger") (:inner-text "|删除")
+                    :on-click $ on-op $ WebOp :delete-snippet (:id s)
+        'comp-topbar $ %{} 'CodeEntry $ :code
+          quote $ defn comp-topbar (store)
+            fn-type $ Fn AppStore $ -> Element
+            let
+                cur $ :tab store
+                user-opt $ :user store
+              div
+                {} $ :class-name |topbar
+                div
+                  {} $ :class-name |brand
+                  span $ {} $ :class-name |brand-logo
+                  div ({})
+                    div $ {} (:class-name |brand-title) (:inner-text |Copyboard)
+                    div $ {} (:class-name |brand-sub)
+                      :inner-text $ match user-opt
+                        (:none) "|跨设备云剪贴板"
+                        (:some u)
+                          str |@ (:username u) "| · 跨设备云剪贴板"
+                match user-opt
+                  (:none)
+                    span $ {}
+                  (:some _)
+                    div
+                      {} $ :class-name |desktop-nav
+                      button $ {}
+                        :class-name $ if
+                          tab-eq? cur $ TabKind :board
+                          , "|nav-btn nav-btn-active" |nav-btn
+                        :inner-text "|剪贴板"
+                        :on-click $ on-op $ WebOp :set-tab (TabKind :board)
+                      button $ {}
+                        :class-name $ if
+                          tab-eq? cur $ TabKind :account
+                          , "|nav-btn nav-btn-active" |nav-btn
+                        :inner-text "|账号"
+                        :on-click $ on-op $ WebOp :set-tab (TabKind :account)
+        'filter-eq? $ %{} 'CodeEntry $ :code
+          quote $ defn filter-eq? (a b)
+            fn-type $ Fn FilterKind FilterKind $ -> Bool
+            match a
+              (:all)
+                match b
+                  (:all) true
+                  _ false
+              (:text)
+                match b
+                  (:text) true
+                  _ false
+              (:image)
+                match b
+                  (:image) true
+                  _ false
+              (:file)
+                match b
+                  (:file) true
+                  _ false
+        'filter-snippets-loop $ %{} 'CodeEntry $ :code
+          quote $ defn filter-snippets-loop (items idx n fk q acc)
+            fn-type $ Fn (List SnippetRecord) Number Number FilterKind String (List SnippetRecord)
+              -> $ List SnippetRecord
+            if (>= idx n) acc $ match (.get items idx)
+              (:none) acc
+              (:some s)
+                let
+                    next-acc $ if (snippet-matches? s fk q) (.append acc s) acc
+                  recur items (+ idx 1) n fk q next-acc
+        'format-file-size $ %{} 'CodeEntry $ :code
+          quote $ defn format-file-size (n)
+            fn-type $ Fn Number $ -> String
+            cond
+                <= n 0
+                , |
+              (< n 1024) (str n "| B")
+              (< n 1048576)
+                str
+                  /
+                    floor $ * (/ n 1024) 10
+                    , 10
+                  , "| KB"
+              true $ str
+                /
+                  floor $ * (/ n 1048576) 100
+                  , 100
+                , "| MB"
+        'format-time-ms $ %{} 'CodeEntry $ :code
+          quote $ defn format-time-ms (ms)
+            fn-type $ Fn Number $ -> String
+            let
+                total-min $ floor $ /
+                  + ms $ * 8 3600000
+                  , 60000
+                days-since-epoch $ floor $ / total-min 1440
+                min-of-day $ - total-min $ * days-since-epoch 1440
+                hh $ floor $ / min-of-day 60
+                mm $ - min-of-day $ * hh 60
+                z $ + days-since-epoch 719468
+                era $ floor $ /
+                  if (>= z 0) z $ - z 146096
+                  , 146097
+                doe $ - z $ * era 146097
+                yoe $ floor $ /
+                  -
+                    +
+                      - doe $ floor $ / doe 1460
+                      floor $ / doe 36524
+                    floor $ / doe 146096
+                  , 365
+                y $ + yoe $ * era 400
+                doy $ - doe $ -
+                  + (* 365 yoe)
+                    floor $ / yoe 4
+                  floor $ / yoe 100
+                mp $ floor $ /
+                  + (* 5 doy) 2
+                  , 153
+                d $ +
+                  - doy $ floor $ /
+                    + (* 153 mp) 2
+                    , 5
+                  , 1
+                mo $ if (< mp 10) (+ mp 3) (- mp 9)
+                yr $ if (<= mo 2) (+ y 1) y
+              str yr |- (pad2 mo) |- (pad2 d) "| " (pad2 hh) |: $ pad2 mm
+        'on-file-upload-change $ %{} 'CodeEntry $ :code
+          quote $ defn on-file-upload-change ()
+            fn-type $ Fn $ ->
+              Fn RespoEvent
+                Fn WebOp (-> Unit) (:features :io :state)
+                -> Unit
+                :features :io :js-ffi :state
+            fn (e d!)
+              fn-type $ Fn RespoEvent
+                Fn WebOp (-> Unit) (:features :io :state)
+                -> Unit
+                :features :io :js-ffi :state
+              let
+                  dom-ev $ :event e
+                match
+                  extract-first-input-file $ dom-ev :target
+                  (:none) &unit
+                  (:some f)
+                    d! $ WebOp :upload-file f
+        'on-input-op $ %{} 'CodeEntry $ :code
+          quote $ defn on-input-op (make-op)
+            fn-type $ Fn
+              Fn String $ -> WebOp
+              -> $ Fn RespoEvent
+                Fn WebOp (-> Unit) (:features :io :state)
+                -> Unit
+                :features :io :js-ffi :state
+            fn (e d!)
+              fn-type $ Fn RespoEvent
+                Fn WebOp (-> Unit) (:features :io :state)
+                -> Unit
+                :features :io :js-ffi :state
+              d! $ make-op $ read-event-value e
+        'on-op $ %{} 'CodeEntry $ :code
+          quote $ defn on-op (op)
+            fn-type $ Fn WebOp $ ->
+              Fn RespoEvent
+                Fn WebOp (-> Unit) (:features :io :state)
+                -> Unit
+                :features :io :state
+            fn (_e d!)
+              fn-type $ Fn RespoEvent
+                Fn WebOp (-> Unit) (:features :io :state)
+                -> Unit
+                :features :io :state
+              d! op
+        'pad2 $ %{} 'CodeEntry $ :code
+          quote $ defn pad2 (n)
+            fn-type $ Fn Number $ -> String
+            if (< n 10) (str |0 n) (str n)
+        'read-event-value $ %{} 'CodeEntry $ :code
+          quote $ defn read-event-value (e)
+            fn-type $ Fn RespoEvent (-> String) (:features :js-ffi)
+            let
+                dom-ev $ :event e
+              match
+                js-nullish->option $ dom-ev :target
+                (:none) |
+                (:some target) (target :value)
+        'snippet-matches? $ %{} 'CodeEntry $ :code
+          quote $ defn snippet-matches? (s filter-kind q)
+            fn-type $ Fn SnippetRecord FilterKind String $ -> Bool
+            let
+                kind-ok? $ match filter-kind
+                  (:all) true
+                  (:text)
+                    = (:kind s) |text
+                  (:image)
+                    = (:kind s) |image
+                  (:file)
+                    = (:kind s) |file
+                trimmed-q $ .trim q "| "
+              if (not kind-ok?) false $ if (.empty? trimmed-q) true $ or
+                .includes? (:content s) trimmed-q
+                or
+                  .includes? (:file-name s) trimmed-q
+                  .includes? (:mime-type s) trimmed-q
+        'tab-eq? $ %{} 'CodeEntry $ :code
+          quote $ defn tab-eq? (a b)
+            fn-type $ Fn TabKind TabKind $ -> Bool
+            match a
+              (:board)
+                match b
+                  (:board) true
+                  _ false
+              (:account)
+                match b
+                  (:account) true
+                  _ false
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.wasi.web-ui $ :require
+          app.wasi.domain :refer $ AuthUser HealthInfo SnippetRecord
+          app.wasi.web-api :refer $ extract-first-input-file
+          app.wasi.web-types :refer $ AppStore AuthMode FilterKind TabKind WebOp
+          respo.core :refer $ <> a button create-element defcomp div h1 h2 img input keyed-> keyed-element p pre span textarea
+          respo.schema :refer $ ChildPair Component Element RespoEvent

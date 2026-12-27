@@ -1,0 +1,31 @@
+struct User {
+  id: int
+  username: text
+  nickname: text
+  password_hash: text
+  created_at_ms: int
+}
+
+struct Snippet {
+  id: int
+  owner_username: text
+  kind: text
+  content: text
+  file_name: text
+  mime_type: text
+  file_size: int
+  object_key: text
+  created_at_ms: int
+}
+
+table users: User {
+  key id
+}
+
+table snippets: Snippet {
+  key id
+}
+
+create unique index users (username)
+
+create index snippets (owner_username)

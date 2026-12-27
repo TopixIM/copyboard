@@ -8,13 +8,14 @@
     "node": ">=24"
   },
   "scripts": {
-    "check": "calcit calcit.cirru fix --workflow strict --verify && calcit calcit.cirru --check-only --ns app.client --ns app.comp.container --ns app.comp.copied --ns app.comp.home --ns app.comp.login --ns app.comp.navigation --ns app.comp.profile --ns app.comp.upload --ns app.config --ns app.schema --ns app.style && calcit calcit.cirru --entry server --check-only --ns app.server --ns app.config --ns app.schema --ns app.twig.container --ns app.twig.user --ns app.updater --ns app.updater.router --ns app.updater.session --ns app.updater.snippet --ns app.updater.user && calcit calcit.cirru analyze weak-types --only deprecated-call --summary-only && calcit calcit.cirru --entry server analyze weak-types --only deprecated-call --summary-only",
-    "compile-page": "calcit calcit.cirru js",
+    "check": "calcit calcit.cirru --entry http --check-only --all-defs --include-tests && calcit calcit.cirru --entry web --check-only --all-defs --include-tests",
+    "compile-page": "calcit calcit.cirru --entry web js",
     "dev": "vite",
     "release-page": "vite build --base=${VITE_BASE_URL:-./}",
+    "build-wasi": "calcit calcit.cirru wasi --world http --entry http --emit-path build/",
     "server": "calcit calcit.cirru --entry server",
     "smoke-server": "node scripts/smoke-native-server.mjs",
-    "watch-page": "calcit -w calcit.cirru js"
+    "watch-page": "calcit calcit.cirru --entry web js --watch"
   },
   "repository": {
     "type": "git",
