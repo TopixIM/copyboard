@@ -315,22 +315,25 @@
       box-shadow: 0 0 0 3px rgba(184, 130, 10, 0.18);
     }
 
-    /* Hidden file input styled as M3 tonal button */
+    /* Quiet file upload trigger */
     .file-upload-label {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 10px 18px;
+      padding: 7px 13px;
       border-radius: var(--radius-pill);
-      border: 1px solid var(--md-outline-variant);
+      border: 1px solid rgba(31, 27, 20, 0.08);
+      background: transparent;
+      color: var(--md-on-surface-variant);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .file-upload-label:hover {
       background: var(--md-surface-container);
       color: var(--md-on-surface);
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: background 0.15s ease;
     }
-    .file-upload-label:hover { background: var(--md-surface-container-high); }
     .file-input-hidden { display: none; }
 
     /* M3 Filled, Tonal & Outlined Buttons */
@@ -412,39 +415,73 @@
       flex-wrap: wrap;
     }
 
+    /* Transparent Feed Column — each snippet floats as its own standalone card */
+    .board-feed {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-width: 0;
+    }
+    .feed-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 4px;
+    }
+    .feed-count {
+      font-size: 12px;
+      font-weight: 500;
+      color: #968d80;
+    }
+    .composer-status {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: #968d80;
+    }
+    .board-feed .input {
+      background: rgba(255, 255, 255, 0.78);
+      border: 1px solid rgba(31, 27, 20, 0.07);
+      padding: 9px 14px;
+      font-size: 13.5px;
+    }
+    .board-feed .input:focus {
+      background: #ffffff;
+    }
+
     /* Snippet Cards */
     .snippet-list {
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 14px;
     }
     .snippet-card {
-      background: var(--md-surface-container-low);
-      border: 1px solid var(--md-outline-variant);
+      background: #ffffff;
+      border: 1px solid rgba(31, 27, 20, 0.06);
       border-radius: 18px;
-      padding: 16px 18px 12px;
+      padding: 18px 20px 12px;
       display: flex;
       flex-direction: column;
       gap: 10px;
-      box-shadow: var(--md-shadow-1);
+      box-shadow: 0 1px 2px rgba(31, 27, 20, 0.04), 0 4px 14px rgba(31, 27, 20, 0.04);
       transition: border-color 0.16s ease, box-shadow 0.16s ease;
     }
     .snippet-card:hover {
-      border-color: rgba(66, 52, 20, 0.16);
+      border-color: rgba(66, 52, 20, 0.14);
+      box-shadow: 0 2px 6px rgba(31, 27, 20, 0.05), 0 8px 20px rgba(31, 27, 20, 0.06);
     }
     .snippet-text {
       margin: 0;
       padding: 2px 0;
-      font-size: 15px;
+      font-size: 15.5px;
       font-family: inherit;
-      color: var(--md-on-surface);
+      color: #181510;
       background: transparent;
       border: none;
       white-space: pre-wrap;
       word-break: break-word;
-      max-height: 300px;
+      max-height: 320px;
       overflow-y: auto;
-      line-height: 1.65;
+      line-height: 1.7;
     }
     .snippet-image-link {
       display: block;
@@ -505,8 +542,8 @@
       justify-content: space-between;
       gap: 12px;
       flex-wrap: wrap;
-      border-top: 1px solid rgba(31, 27, 20, 0.06);
-      padding-top: 10px;
+      border-top: 1px solid rgba(31, 27, 20, 0.045);
+      padding-top: 8px;
       margin-top: 2px;
     }
     .snippet-footer-meta {
@@ -514,8 +551,8 @@
       align-items: center;
       flex-wrap: wrap;
       gap: 6px;
-      font-size: 12px;
-      color: #8c8478;
+      font-size: 11.5px;
+      color: #a39a8e;
       font-variant-numeric: tabular-nums;
       min-width: 0;
     }
@@ -528,18 +565,18 @@
     .snippet-footer-actions {
       display: flex;
       align-items: center;
-      gap: 4px;
+      gap: 2px;
       margin-left: auto;
     }
     .action-link {
       background: transparent;
       border: none;
-      padding: 4px 8px;
-      border-radius: 8px;
-      font-size: 12.5px;
+      padding: 3px 7px;
+      border-radius: 7px;
+      font-size: 12px;
       font-weight: 500;
       font-family: inherit;
-      color: #78716c;
+      color: #8f867a;
       text-decoration: none;
       cursor: pointer;
       transition: color 0.15s ease, background 0.15s ease, opacity 0.15s ease;
@@ -554,8 +591,8 @@
     }
     @media (hover: hover) {
       .snippet-footer-actions {
-        opacity: 0.72;
-        transition: opacity 0.15s ease;
+        opacity: 0.42;
+        transition: opacity 0.16s ease;
       }
       .snippet-card:hover .snippet-footer-actions,
       .snippet-card:focus-within .snippet-footer-actions {
@@ -583,26 +620,29 @@
       color: var(--md-on-primary-container);
     }
 
-    /* M3 Filter Chips */
+    /* Understated Filter Tabs */
     .chip {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 6px 14px;
-      border-radius: var(--radius-pill);
-      font-size: 13px;
-      font-weight: 600;
-      background: var(--md-surface-container);
-      color: var(--md-on-surface-variant);
-      border: 1px solid transparent;
+      gap: 4px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 500;
+      background: transparent;
+      color: #8f867a;
+      border: none;
       cursor: pointer;
       transition: background 0.15s ease, color 0.15s ease;
     }
-    .chip:hover { background: var(--md-surface-container-high); }
+    .chip:hover {
+      background: rgba(31, 27, 20, 0.04);
+      color: var(--md-on-surface);
+    }
     .chip-active {
-      background: var(--md-primary-container);
-      color: var(--md-on-primary-container);
-      border-color: rgba(184, 130, 10, 0.30);
+      background: rgba(184, 130, 10, 0.10);
+      color: #7c5607;
+      font-weight: 600;
     }
 
     .empty-state {

@@ -4705,10 +4705,10 @@
                   div
                     {} $ :class-name |row-between
                     h2 $ {} (:class-name |card-title) (:inner-text "|快速粘贴与上传")
-                    span $ {} (:class-name |pill)
-                      :inner-text $ if cos-ok? "|COS 上传就绪" "|COS 未配置"
-                  div $ {} (:class-name |banner-hint) (:inner-text "|提示：随时按 Ctrl+V / ⌘V 即可直接粘贴截图或文件上传到云端")
-                  textarea $ {} (:class-name |composer-textarea) (:placeholder "|输入或粘贴文本片段...")
+                    span $ {} (:class-name |composer-status)
+                      :inner-text $ if cos-ok? "|云端存储已就绪" "|仅文本模式"
+                  span $ {}
+                  textarea $ {} (:class-name |composer-textarea) (:placeholder "|输入或粘贴文本，或直接按 Ctrl+V / ⌘V 上传截图与文件...")
                     :value $ :draft-text store
                     :on-input $ on-input-op $ fn (v) (WebOp :set-draft-text v)
                   div
@@ -4725,12 +4725,12 @@
                       :inner-text $ if (:submitting store) "|保存中..." "|保存文本"
                       :on-click $ on-op $ WebOp :submit-text-snippet
                 div
-                  {} $ :class-name |card
+                  {} $ :class-name |board-feed
                   div
-                    {} $ :class-name |row-between
-                    h2 $ {} (:class-name |card-title)
-                      :inner-text $ str "|剪贴板记录 (" (.len filtered) "|)"
-                    button $ {} (:class-name "|btn btn-sm") (:inner-text "|刷新")
+                    {} $ :class-name |feed-header
+                    span $ {} (:class-name |feed-count)
+                      :inner-text $ str "|共 " (.len filtered) "| 条"
+                    button $ {} (:class-name |action-link) (:inner-text "|刷新")
                       :on-click $ on-op $ WebOp :refresh-snippets
                   input $ {} (:class-name |input) (:type |search) (:placeholder "|搜索文本内容、文件名或类型...")
                     :value $ :search-query store
