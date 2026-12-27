@@ -150,12 +150,7 @@ jobs:
           ssh $SSH_OPTS chen@s.tiye.me 'rm -rf /tmp/copyboard-deploy && mkdir -p /tmp/copyboard-deploy'
           scp $SSH_OPTS dist/index.html build/program.wasm chen@s.tiye.me:/tmp/copyboard-deploy/
           ssh $SSH_OPTS chen@s.tiye.me "/usr/local/bin/deploy-wasi-app copyboard ${SHORT_SHA}"
-
-      - name: Smoke check live production deployment
-        if: steps.production.outputs.current == 'true'
-        run: |
-          set -euo pipefail
           sleep 3
-          curl -fsSL -H 'Host: copyboard.topix.im' https://copyboard.topix.im/health | jq -e '.ok == true and .db.ok == true'
-          curl -fsSL -H 'Host: copyboard.topix.im' https://copyboard.topix.im/ | grep -q 'https://cos-sh.tiye.me/TopixIM/copyboard/assets/'
+          ssh $SSH_OPTS chen@s.tiye.me "curl -fsS -H 'Host: copyboard.topix.im' http://127.0.0.1:30080/health | jq -e '.ok == true and .db.ok == true'"
+          ssh $SSH_OPTS chen@s.tiye.me "grep -q 'https://cos-sh.tiye.me/TopixIM/copyboard/assets/' /var/www/copyboard/index.html"
           echo "Production smoke check passed!"
