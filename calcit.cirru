@@ -2690,6 +2690,31 @@
             if
               >= (.len bs) target
               , bs $ recur (.append bs 0) target
+        'presign-get-url $ %{} 'CodeEntry
+          :code $ quote $ defn presign-get-url (secret-id secret-key bucket region object-key now-sec ttl-sec)
+            fn-type $ Fn String String String String String Number Number $ -> String
+            let
+                host $ str bucket |.cos. region |.myqcloud.com
+                start-sec $ floor now-sec
+                end-sec $ + start-sec ttl-sec
+                key-time $ str start-sec |; end-sec
+                sign-key $ hmac-sha1-hex secret-key key-time
+                http-string $ str "|get\n/" object-key "|\n\nhost=" host "|\n"
+                string-to-sign $ str "|sha1\n" key-time "|\n" (sha1-hex http-string) "|\n"
+                signature $ hmac-sha1-hex sign-key string-to-sign
+              str |https:// host |/ object-key |?q-sign-algorithm=sha1&q-ak= secret-id |&q-sign-time= key-time |&q-key-time= key-time |&q-header-list=host&q-url-param-list=&q-signature= signature
+          :tests $ [] $ %{} 'TestEntry (:name |cos-v5-presigned-get-url-structure)
+            :code $ quote $ let
+                url $ app.wasi.cos/presign-get-url |AKID123 |SECRET456 |tiye-cn-1306748783 |ap-shanghai |copyboard/alice/1700000000000-a1b2c3-shot.png 1700000000 86400
+                expected-prefix |https://tiye-cn-1306748783.cos.ap-shanghai.myqcloud.com/copyboard/alice/1700000000000-a1b2c3-shot.png?q-sign-algorithm=sha1&q-ak=AKID123&q-sign-time=1700000000;1700086400&q-key-time=1700000000;1700086400&q-header-list=host&q-url-param-list=&q-signature=
+              assert= true $ .starts-with? url expected-prefix
+              assert= true $ .includes? url |q-sign-algorithm=sha1
+              assert= true $ .includes? url |q-header-list=host
+              assert= true $ .includes? url |q-signature=
+              assert=
+                + (.len expected-prefix) 40
+                .len url
+            :tags $ #{} :pure
         'presign-put-url $ %{} 'CodeEntry
           :code $ quote $ defn presign-put-url
             secret-id secret-key bucket region public-base-opt prefix username ts-ms rand-hex file-name content-type ttl-seconds
@@ -3450,8 +3475,8 @@
                 authed-routes $ wrap-routes ([] auth-mw)
                   []
                     Route :method (HttpMethod :get) :pattern |/api/auth/me :handler $ make-me-handler backend
-                    Route :method (HttpMethod :get) :pattern |/api/snippets :handler $ make-list-snippets-handler backend
-                    Route :method (HttpMethod :post) :pattern |/api/snippets :handler $ make-create-snippet-handler backend
+                    Route :method (HttpMethod :get) :pattern |/api/snippets :handler $ make-list-snippets-handler cfg backend
+                    Route :method (HttpMethod :post) :pattern |/api/snippets :handler $ make-create-snippet-handler cfg backend
                     Route :method (HttpMethod :delete) :pattern |/api/snippets/:id :handler $ make-delete-snippet-handler backend
                     Route :method (HttpMethod :post) :pattern |/api/uploads/presign :handler $ make-presign-upload-handler cfg
               .concat public-routes authed-routes
@@ -3574,6 +3599,40 @@
                 assert= true $ .starts-with? (:object-key presign-info) |copyboard/alice/
                 assert= true $ .starts-with? (:public-url presign-info) |https://cos-sh.tiye.me/copyboard/alice/
               :tags $ #{} :io
+            %{} 'TestEntry (:name |private-bucket-snippets-signed-via-http)
+              :code $ quote $ let
+                  cfg-private $ .unwrap $ app.wasi.config/build-app-config (Some |dev) None None None None (Some |AKID123) (Some |SECRET456) (Some |tiye-cn-1306748783) (Some |ap-shanghai) None (Some |copyboard/)
+                  now-ms $ app.wasi.http/now-epoch-ms
+                  p-alice $ calcit.web.auth/AuthPrincipal :subject |alice :roles ([] |user) :issued-at-ms now-ms :expires-at-ms (+ now-ms 3600000) :session-id |sess-priv
+                  tok-a $ .unwrap $ calcit.web.auth/sign-jwt-hs256 (:jwt-secret cfg-private) p-alice
+                  img-row $ {}
+                    |id $ unionid.wire/unid-int 20
+                    |owner_username $ unionid.wire/unid-text |alice
+                    |kind $ unionid.wire/unid-text |image
+                    |content $ unionid.wire/unid-text |https://tiye-cn-1306748783.cos.ap-shanghai.myqcloud.com/copyboard/alice/shot.png
+                    |file_name $ unionid.wire/unid-text |shot.png
+                    |mime_type $ unionid.wire/unid-text |image/png
+                    |file_size $ unionid.wire/unid-int 4096
+                    |object_key $ unionid.wire/unid-text |copyboard/alice/shot.png
+                    |created_at_ms $ unionid.wire/unid-int now-ms
+                  store $ -> (unionid.mock/empty-mock-store)
+                    unionid.mock/with-mock-rows "|from snippets\nfilter owner_username == $owner\nsort -created_at_ms" ([]) ([] img-row)
+                  hdrs $ [] (calcit.web.http/make-header |content-type |application/json)
+                    calcit.web.http/make-header |authorization $ str "|Bearer " tok-a
+                  req $ HttpRequest :method (HttpMethod :get) :path |/api/snippets :headers hdrs :body $ HttpBody :empty
+                  resp $ .unwrap $ app.wasi.http/handle-request-with-backend cfg-private (unionid.client/mock-backend store) req
+                  body-str $ match (:body resp)
+                    (:text s) s
+                    _ |
+                  obj $ .unwrap $ app.wasi.domain/expect-json-object
+                    .unwrap $ json:parse body-str
+                  arr $ .unwrap $ app.wasi.domain/json-req-array obj |snippets
+                  first-snip $ .unwrap $ app.wasi.domain/json->snippet
+                    .unwrap $ .get arr 0
+                assert= (assert-type 200 UInt16) (:status resp)
+                assert= true $ .includes? (:content first-snip) |?q-sign-algorithm=sha1
+                assert= true $ .includes? (:content first-snip) |&q-signature=
+              :tags $ #{} :io
         'handle-request $ %{} 'CodeEntry $ :code
           quote $ defn handle-request (req)
             fn-type $ Fn HttpRequest
@@ -3617,8 +3676,8 @@
                       |user $ user->public-json user
                   Result :ok $ with-header (json-response status payload) (:name cookie-hdr) (:value cookie-hdr)
         'make-create-snippet-handler $ %{} 'CodeEntry $ :code
-          quote $ defn make-create-snippet-handler (backend)
-            fn-type $ Fn UnidBackend $ ->
+          quote $ defn make-create-snippet-handler (cfg backend)
+            fn-type $ Fn AppConfig UnidBackend $ ->
               Fn WebContext (-> HttpResponse) (:features :io)
             authed-handler $ fn (ctx principal)
               fn-type $ Fn WebContext AuthPrincipal
@@ -3637,13 +3696,14 @@
                   object-key $ json-opt-str obj |object_key |
                 let
                     file-size $ if (< raw-file-size 0) 0 raw-file-size
+                    now-ms $ now-epoch-ms
                   let?
                       saved $ unid-res (:request-id ctx)
-                        db-create-snippet backend (:request-id ctx) (:subject principal) kind content file-name mime-type file-size object-key $ now-epoch-ms
+                        db-create-snippet backend (:request-id ctx) (:subject principal) kind content file-name mime-type file-size object-key now-ms
                     Result :ok $ created-json $ JsonValue :object
                       {}
                         |ok $ JsonValue :bool true
-                        |snippet $ snippet->json saved
+                        |snippet $ snippet->json $ resolve-snippet-url cfg saved now-ms
         'make-delete-snippet-handler $ %{} 'CodeEntry $ :code
           quote $ defn make-delete-snippet-handler (backend)
             fn-type $ Fn UnidBackend $ ->
@@ -3681,8 +3741,8 @@
                       |ok $ JsonValue :bool $ :ok st
                       |read_only $ JsonValue :bool $ :read-only st
         'make-list-snippets-handler $ %{} 'CodeEntry $ :code
-          quote $ defn make-list-snippets-handler (backend)
-            fn-type $ Fn UnidBackend $ ->
+          quote $ defn make-list-snippets-handler (cfg backend)
+            fn-type $ Fn AppConfig UnidBackend $ ->
               Fn WebContext (-> HttpResponse) (:features :io)
             authed-handler $ fn (ctx principal)
               fn-type $ Fn WebContext AuthPrincipal
@@ -3691,10 +3751,15 @@
               let?
                   items $ unid-res (:request-id ctx)
                     db-list-snippets backend (:request-id ctx) (:subject principal)
-                Result :ok $ ok-json $ JsonValue :object
-                  {}
-                    |ok $ JsonValue :bool true
-                    |snippets $ JsonValue :array $ .map items snippet->json
+                let
+                    now-ms $ now-epoch-ms
+                  Result :ok $ ok-json $ JsonValue :object
+                    {}
+                      |ok $ JsonValue :bool true
+                      |snippets $ JsonValue :array $ .map items
+                        fn (s)
+                          fn-type $ Fn SnippetRecord $ -> JsonValue
+                          snippet->json $ resolve-snippet-url cfg s now-ms
         'make-login-handler $ %{} 'CodeEntry $ :code
           quote $ defn make-login-handler (cfg backend)
             fn-type $ Fn AppConfig UnidBackend $ ->
@@ -3841,6 +3906,45 @@
           quote $ defn reload! ()
             fn-type $ Fn $ -> Unit
             , &unit
+        'resolve-snippet-url $ %{} 'CodeEntry
+          :code $ quote $ defn resolve-snippet-url (cfg s now-ms)
+            fn-type $ Fn AppConfig SnippetRecord Number $ -> SnippetRecord
+            if
+              or
+                .empty? $ :object-key s
+                not $ cos-configured? cfg
+              , s $ match (:cos-public-base-url cfg)
+                (:some _) s
+                (:none)
+                  match (:cos-secret-id cfg)
+                    (:none) s
+                    (:some secret-id)
+                      match (:cos-secret-key cfg)
+                        (:none) s
+                        (:some secret-key)
+                          match (:cos-bucket cfg)
+                            (:none) s
+                            (:some bucket)
+                              let
+                                  signed-url $ presign-get-url secret-id secret-key bucket (:cos-region cfg) (:object-key s)
+                                    floor $ / now-ms 1000
+                                    , 86400
+                                SnippetRecord :id (:id s) :owner-username (:owner-username s) :kind (:kind s) :content signed-url :file-name (:file-name s) :mime-type (:mime-type s) :file-size (:file-size s) :object-key (:object-key s) :created-at-ms $ :created-at-ms s
+          :tests $ [] $ %{} 'TestEntry (:name |resolve-snippet-url-signs-private-bucket)
+            :code $ quote $ let
+                cfg-private $ .unwrap $ app.wasi.config/build-app-config (Some |dev) None None None None (Some |AKID123) (Some |SECRET456) (Some |tiye-cn-1306748783) (Some |ap-shanghai) None (Some |copyboard/)
+                cfg-public $ .unwrap $ app.wasi.config/build-app-config (Some |dev) None None None None (Some |AKID123) (Some |SECRET456) (Some |tiye-cn-1306748783) (Some |ap-shanghai) (Some |https://cos-sh.tiye.me) (Some |copyboard/)
+                img-snip $ app.wasi.domain/SnippetRecord :id 1 :owner-username |alice :kind |image :content |https://tiye-cn-1306748783.cos.ap-shanghai.myqcloud.com/copyboard/alice/1700000000000-a1b2c3-shot.png :file-name |shot.png :mime-type |image/png :file-size 2048 :object-key |copyboard/alice/1700000000000-a1b2c3-shot.png :created-at-ms 1700000000000
+                txt-snip $ app.wasi.domain/SnippetRecord :id 2 :owner-username |alice :kind |text :content |hello-world :file-name | :mime-type | :file-size 0 :object-key | :created-at-ms 1700000000000
+                signed-img $ app.wasi.http/resolve-snippet-url cfg-private img-snip 1700000000000
+                public-img $ app.wasi.http/resolve-snippet-url cfg-public img-snip 1700000000000
+                kept-txt $ app.wasi.http/resolve-snippet-url cfg-private txt-snip 1700000000000
+              assert= true $ .starts-with? (:content signed-img) |https://tiye-cn-1306748783.cos.ap-shanghai.myqcloud.com/copyboard/alice/1700000000000-a1b2c3-shot.png?q-sign-algorithm=sha1
+              assert= true $ .includes? (:content signed-img) |q-header-list=host
+              assert= true $ .includes? (:content signed-img) |q-signature=
+              assert= (:content img-snip) (:content public-img)
+              assert= |hello-world $ :content kept-txt
+            :tags $ #{} :pure
         'session-cookie-spec $ %{} 'CodeEntry $ :code
           quote $ defn session-cookie-spec (cfg)
             fn-type $ Fn AppConfig $ -> CookieSpec
@@ -3858,9 +3962,9 @@
       :ns $ %{} 'NsEntry $ :code
         quote $ ns app.wasi.http $ :require
           app.wasi.config :refer $ AppConfig cos-configured? load-app-config
-          app.wasi.cos :refer $ presign-put-url
+          app.wasi.cos :refer $ presign-get-url presign-put-url
           app.wasi.db :refer $ copyboard-wasi-backend db-create-snippet db-delete-snippet db-find-user-by-username db-health db-insert-user db-list-snippets unid-error->api-error
-          app.wasi.domain :refer $ UserRecord normalize-username service-unavailable-error snippet->json user->public-json validate-password validate-snippet-content validate-snippet-kind
+          app.wasi.domain :refer $ SnippetRecord UserRecord normalize-username service-unavailable-error snippet->json user->public-json validate-password validate-snippet-content validate-snippet-kind
           calcit.web.auth :refer $ AuthPrincipal buffer->hex hash-password seal-session sign-jwt-hs256 verify-password verify-shared-secret
           calcit.web.http :refer $ ApiError CookieSpec SameSite bad-request clear-cookie-header created-json error-response forbidden internal-error json-opt-int json-opt-str json-req-str json-response map-err->api-error not-found ok-json option-or-err or-bad-request parse-strict-int read-json-body require-json-object set-cookie-header unauthorized with-header
           calcit.web.router :refer $ CorsConfig Route WebContext authed-handler bearer-or-cookie-auth-middleware cors-middleware result-handler route-param security-headers-middleware serve-http wrap-routes
@@ -4690,31 +4794,18 @@
             fn-type $ Fn SnippetRecord $ -> Element
             let
                 kind $ :kind s
+                file-name $ :file-name s
+                mime-type $ :mime-type s
                 size-str $ format-file-size $ :file-size s
                 time-str $ format-time-ms $ :created-at-ms s
-                kind-label $ cond
-                    = kind |image
-                    , "|图片"
-                  (= kind |file) "|文件"
-                  true "|文本"
+                file-sub $ cond
+                    and (.empty? size-str) (.empty? mime-type)
+                    , |
+                  (.empty? size-str) mime-type
+                  (.empty? mime-type) size-str
+                  true $ str size-str "| · " mime-type
               div
                 {} $ :class-name |snippet-card
-                div
-                  {} $ :class-name |row-between
-                  div
-                    {} $ :class-name |row-wrap
-                    span $ {}
-                      :class-name $ if (= kind |text) |pill "|pill pill-primary"
-                      :inner-text kind-label
-                    if
-                      .empty? $ :file-name s
-                      span $ {}
-                      span $ {} (:class-name |snippet-meta)
-                        :inner-text $ :file-name s
-                    if (.empty? size-str)
-                      span $ {}
-                      span $ {} (:class-name |snippet-meta) (:inner-text size-str)
-                  span $ {} (:class-name |snippet-meta) (:inner-text time-str)
                 cond
                     = kind |image
                     a
@@ -4724,45 +4815,52 @@
                         :rel "|noopener noreferrer"
                       img $ {} (:class-name |snippet-image)
                         :src $ :content s
-                        :alt $ if
-                          .empty? $ :file-name s
-                          , |image $ :file-name s
+                        :alt $ if (.empty? file-name) |image file-name
                   (= kind |file)
-                    div
-                      {} $ :class-name |snippet-file-box
-                      div ({})
-                        div $ {} (:class-name |snippet-file-name)
-                          :inner-text $ if
-                            .empty? $ :file-name s
-                            , "|未命名文件" $ :file-name s
-                        if
-                          .empty? $ :mime-type s
-                          span $ {}
-                          div $ {} (:class-name |snippet-meta)
-                            :inner-text $ :mime-type s
-                      a $ {} (:class-name "|btn btn-sm btn-primary")
+                    a
+                      {} (:class-name |snippet-file-row)
                         :href $ :content s
                         :target |_blank
                         :rel "|noopener noreferrer"
-                        :inner-text "|下载文件"
+                      span $ {} $ :class-name |snippet-file-dot
+                      div
+                        {} $ :class-name |snippet-file-info
+                        div $ {} (:class-name |snippet-file-name)
+                          :inner-text $ if (.empty? file-name) "|未命名文件" file-name
+                        if (.empty? file-sub)
+                          span $ {}
+                          div $ {} (:class-name |snippet-file-sub) (:inner-text file-sub)
                   true $ pre $ {} (:class-name |snippet-text)
                     :inner-text $ :content s
                 div
-                  {} $ :class-name |row-between
+                  {} $ :class-name |snippet-footer
                   div
-                    {} $ :class-name |row-wrap
-                    button $ {} (:class-name "|btn btn-sm btn-primary")
-                      :inner-text $ if (= kind |text) "|一键复制" "|复制链接"
+                    {} $ :class-name |snippet-footer-meta
+                    span $ {} $ :inner-text time-str
+                    if
+                      and (not= kind |file)
+                        not $ .empty? file-name
+                      span $ {} (:class-name |snippet-meta-file)
+                        :inner-text $ str "|· " file-name
+                      span $ {}
+                    if
+                      and (not= kind |file)
+                        not $ .empty? size-str
+                      span $ {} $ :inner-text (str "|· " size-str)
+                      span $ {}
+                  div
+                    {} $ :class-name |snippet-footer-actions
+                    button $ {} (:class-name |action-link) (:inner-text "|复制")
                       :on-click $ on-op $ WebOp :copy-text (:content s)
                     if (= kind |text)
                       span $ {}
-                      a $ {} (:class-name "|btn btn-sm")
+                      a $ {} (:class-name |action-link)
                         :href $ :content s
                         :target |_blank
                         :rel "|noopener noreferrer"
-                        :inner-text "|新窗口打开"
-                  button $ {} (:class-name "|btn btn-sm btn-danger") (:inner-text "|删除")
-                    :on-click $ on-op $ WebOp :delete-snippet (:id s)
+                        :inner-text "|打开"
+                    button $ {} (:class-name "|action-link action-link-danger") (:inner-text "|删除")
+                      :on-click $ on-op $ WebOp :delete-snippet (:id s)
         'comp-topbar $ %{} 'CodeEntry $ :code
           quote $ defn comp-topbar (store)
             fn-type $ Fn AppStore $ -> Element

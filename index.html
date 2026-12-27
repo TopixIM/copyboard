@@ -422,56 +422,145 @@
       background: var(--md-surface-container-low);
       border: 1px solid var(--md-outline-variant);
       border-radius: 18px;
-      padding: 15px 16px;
+      padding: 16px 18px 12px;
       display: flex;
       flex-direction: column;
       gap: 10px;
       box-shadow: var(--md-shadow-1);
+      transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+    .snippet-card:hover {
+      border-color: rgba(66, 52, 20, 0.16);
     }
     .snippet-text {
       margin: 0;
-      font-size: 14px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "PingFang SC", monospace;
+      padding: 2px 0;
+      font-size: 15px;
+      font-family: inherit;
       color: var(--md-on-surface);
-      background: var(--md-surface);
-      border: 1px solid var(--md-outline-variant);
-      border-radius: var(--radius-sm);
-      padding: 11px 13px;
+      background: transparent;
+      border: none;
       white-space: pre-wrap;
       word-break: break-word;
-      max-height: 260px;
+      max-height: 300px;
       overflow-y: auto;
-      line-height: 1.55;
+      line-height: 1.65;
     }
     .snippet-image-link {
       display: block;
-      border-radius: var(--radius-sm);
+      border-radius: 14px;
       overflow: hidden;
-      background: var(--md-surface);
-      border: 1px solid var(--md-outline-variant);
+      background: #faf9f7;
+      border: 1px solid rgba(31, 27, 20, 0.06);
     }
     .snippet-image {
       display: block;
       width: 100%;
-      max-height: 340px;
+      max-height: 360px;
       object-fit: contain;
-      background: var(--md-surface);
+      background: #faf9f7;
     }
-    .snippet-file-box {
+    .snippet-file-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 4px;
+      text-decoration: none;
+      color: inherit;
+      border-radius: 10px;
+      transition: background 0.15s ease;
+    }
+    .snippet-file-row:hover {
+      background: #faf9f7;
+    }
+    .snippet-file-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      background: var(--md-primary);
+      opacity: 0.72;
+      flex-shrink: 0;
+    }
+    .snippet-file-info {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .snippet-file-name {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--md-on-surface);
+      word-break: break-all;
+      line-height: 1.4;
+    }
+    .snippet-file-sub {
+      font-size: 12px;
+      color: var(--md-on-surface-variant);
+      word-break: break-all;
+    }
+    .snippet-footer {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 12px 14px;
-      background: var(--md-surface);
-      border: 1px solid var(--md-outline-variant);
-      border-radius: var(--radius-sm);
       flex-wrap: wrap;
+      border-top: 1px solid rgba(31, 27, 20, 0.06);
+      padding-top: 10px;
+      margin-top: 2px;
     }
-    .snippet-file-name {
-      font-size: 14px;
-      font-weight: 700;
-      word-break: break-all;
+    .snippet-footer-meta {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 12px;
+      color: #8c8478;
+      font-variant-numeric: tabular-nums;
+      min-width: 0;
+    }
+    .snippet-meta-file {
+      max-width: 220px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .snippet-footer-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin-left: auto;
+    }
+    .action-link {
+      background: transparent;
+      border: none;
+      padding: 4px 8px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 500;
+      font-family: inherit;
+      color: #78716c;
+      text-decoration: none;
+      cursor: pointer;
+      transition: color 0.15s ease, background 0.15s ease, opacity 0.15s ease;
+    }
+    .action-link:hover {
+      color: var(--md-on-surface);
+      background: rgba(31, 27, 20, 0.05);
+    }
+    .action-link-danger:hover {
+      color: var(--md-danger);
+      background: rgba(198, 40, 40, 0.07);
+    }
+    @media (hover: hover) {
+      .snippet-footer-actions {
+        opacity: 0.72;
+        transition: opacity 0.15s ease;
+      }
+      .snippet-card:hover .snippet-footer-actions,
+      .snippet-card:focus-within .snippet-footer-actions {
+        opacity: 1;
+      }
     }
     .snippet-meta {
       font-size: 12px;
