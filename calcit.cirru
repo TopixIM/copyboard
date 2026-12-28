@@ -131,7 +131,9 @@
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
         'mount-target $ %{} 'CodeEntry
           :code $ quote $ def mount-target
-            narrow-element $ .unwrap $ query-selector |.app
+            match (query-selector |.app)
+              (:some el) (narrow-element el)
+              (:none) (raise "|Mount target .app not found")
           :schema $ quote respo.dom/DomElement
         'on-server-data $ %{} 'CodeEntry
           :code $ quote $ defn on-server-data (event)
@@ -290,9 +292,10 @@
                           fn-type $ Fn (Map Tag respo-message.schema/MessageField)
                             Fn app.schema/UiOp $ -> Unit
                             -> Unit
-                          d! $ app.schema/RemoteOp :session/remove-message $ decode-map-as
-                            .unwrap $ get info :id
-                            , String
+                          match (get info :id)
+                            (:some raw-id)
+                              d! $ app.schema/RemoteOp :session/remove-message $ decode-map-as raw-id String
+                            (:none) &unit
                           , &unit
                       if dev?
                         Some $ comp-reel reel-length $ {} (:bottom 40)
@@ -1386,27 +1389,33 @@
               (:list items)
                 if
                   = 1 $ .len items
-                  match
-                    .unwrap $ .get items 0
-                    (:tag kind)
-                      if (= kind |effect/pong) (ServerEvent :effect/pong) (raise "|Invalid Copyboard server event")
-                    _ $ raise "|Invalid Copyboard server event"
+                  match (.get items 0)
+                    (:some item0)
+                      match item0
+                        (:tag kind)
+                          if (= kind |effect/pong) (ServerEvent :effect/pong) (raise "|Invalid Copyboard server event")
+                        _ $ raise "|Invalid Copyboard server event"
+                    (:none) (raise "|Invalid Copyboard server event")
                   if
                     = 2 $ .len items
-                    match
-                      .unwrap $ .get items 0
-                      (:tag kind)
-                        if (= kind |patch)
-                          match
-                            .unwrap $ .get items 1
-                            (:list raw-changes)
-                              match (recollect.edn-diff/edn->twig-changes raw-changes)
-                                (:ok changes) (ServerEvent :patch changes)
-                                (:err detail)
-                                  raise $ str "|Invalid Copyboard patch: " detail
-                            _ $ raise "|Invalid Copyboard server event"
-                          raise "|Invalid Copyboard server event"
-                      _ $ raise "|Invalid Copyboard server event"
+                    match (.get items 0)
+                      (:some item0)
+                        match item0
+                          (:tag kind)
+                            if (= kind |patch)
+                              match (.get items 1)
+                                (:some item1)
+                                  match item1
+                                    (:list raw-changes)
+                                      match (recollect.edn-diff/edn->twig-changes raw-changes)
+                                        (:ok changes) (ServerEvent :patch changes)
+                                        (:err detail)
+                                          raise $ str "|Invalid Copyboard patch: " detail
+                                    _ $ raise "|Invalid Copyboard server event"
+                                (:none) (raise "|Invalid Copyboard server event")
+                              raise "|Invalid Copyboard server event"
+                          _ $ raise "|Invalid Copyboard server event"
+                      (:none) (raise "|Invalid Copyboard server event")
                     raise "|Invalid Copyboard server event"
               _ $ raise "|Invalid Copyboard server event"
           :schema $ quote $ Fn EdnValue (-> ServerEvent)
@@ -1528,107 +1537,133 @@
                 (:ok value)
                   match value
                     (:list items)
-                      if (empty? items) None $ let
-                          head $ .unwrap $ .get items 0
-                          len $ .len items
-                          op-name $ match head
-                            (:symbol s) (Some s)
-                            (:tag s) (Some s)
-                            _ None
-                        match op-name
-                          (:none) None
-                          (:some name)
-                            case name
-                              |user/log-in $ if (= 2 len)
-                                match
-                                  .unwrap $ .get items 1
-                                  (:list creds)
-                                    if
-                                      = 2 $ .len creds
-                                      match
-                                        .unwrap $ .get creds 0
-                                        (:string u)
-                                          match
-                                            .unwrap $ .get creds 1
-                                            (:string p)
-                                              Some $ app.schema/RemoteOp :user/log-in $ Credentials :username u :password p
-                                            _ None
-                                        _ None
-                                      , None
-                                  _ None
-                                , None
-                              |user/sign-up $ if (= 2 len)
-                                match
-                                  .unwrap $ .get items 1
-                                  (:list creds)
-                                    if
-                                      = 2 $ .len creds
-                                      match
-                                        .unwrap $ .get creds 0
-                                        (:string u)
-                                          match
-                                            .unwrap $ .get creds 1
-                                            (:string p)
-                                              Some $ app.schema/RemoteOp :user/sign-up $ Credentials :username u :password p
-                                            _ None
-                                        _ None
-                                      , None
-                                  _ None
-                                , None
-                              |user/log-out $ Some $ app.schema/RemoteOp :user/log-out
-                              |session/remove-message $ if (= 2 len)
-                                match
-                                  .unwrap $ .get items 1
-                                  (:map m)
-                                    match
-                                      get m $ EdnValue :tag |id
-                                      (:some v)
-                                        match v
+                      match (.get items 0)
+                        (:none) None
+                        (:some head)
+                          let
+                              len $ .len items
+                              op-name $ match head
+                                (:symbol s) (Some s)
+                                (:tag s) (Some s)
+                                _ None
+                            match op-name
+                              (:none) None
+                              (:some name)
+                                case name
+                                  |user/log-in $ if (= 2 len)
+                                    match (.get items 1)
+                                      (:none) None
+                                      (:some arg1)
+                                        match arg1
+                                          (:list creds)
+                                            if
+                                              = 2 $ .len creds
+                                              match (.get creds 0)
+                                                (:none) None
+                                                (:some c0)
+                                                  match c0
+                                                    (:string u)
+                                                      match (.get creds 1)
+                                                        (:none) None
+                                                        (:some c1)
+                                                          match c1
+                                                            (:string p)
+                                                              Some $ app.schema/RemoteOp :user/log-in $ Credentials :username u :password p
+                                                            _ None
+                                                    _ None
+                                              , None
+                                          _ None
+                                    , None
+                                  |user/sign-up $ if (= 2 len)
+                                    match (.get items 1)
+                                      (:none) None
+                                      (:some arg1)
+                                        match arg1
+                                          (:list creds)
+                                            if
+                                              = 2 $ .len creds
+                                              match (.get creds 0)
+                                                (:none) None
+                                                (:some c0)
+                                                  match c0
+                                                    (:string u)
+                                                      match (.get creds 1)
+                                                        (:none) None
+                                                        (:some c1)
+                                                          match c1
+                                                            (:string p)
+                                                              Some $ app.schema/RemoteOp :user/sign-up $ Credentials :username u :password p
+                                                            _ None
+                                                    _ None
+                                              , None
+                                          _ None
+                                    , None
+                                  |user/log-out $ Some $ app.schema/RemoteOp :user/log-out
+                                  |session/remove-message $ if (= 2 len)
+                                    match (.get items 1)
+                                      (:none) None
+                                      (:some arg1)
+                                        match arg1
+                                          (:map m)
+                                            match
+                                              get m $ EdnValue :tag |id
+                                              (:some v)
+                                                match v
+                                                  (:string id)
+                                                    Some $ app.schema/RemoteOp :session/remove-message id
+                                                  _ None
+                                              (:none) None
                                           (:string id)
                                             Some $ app.schema/RemoteOp :session/remove-message id
                                           _ None
+                                    , None
+                                  |router/change $ if (= 2 len)
+                                    match (.get items 1)
                                       (:none) None
-                                  (:string id)
-                                    Some $ app.schema/RemoteOp :session/remove-message id
-                                  _ None
-                                , None
-                              |router/change $ if (= 2 len)
-                                Some $ app.schema/RemoteOp :router/change $ edn->tag-map
-                                  .unwrap $ .get items 1
-                                , None
-                              |snippet/create $ if (= 2 len)
-                                match
-                                  .unwrap $ .get items 1
-                                  (:string s)
-                                    Some $ app.schema/RemoteOp :snippet/create s
-                                  _ None
-                                , None
-                              |snippet/create-file $ if (= 3 len)
-                                match
-                                  .unwrap $ .get items 1
-                                  (:string url)
-                                    match
-                                      .unwrap $ .get items 2
-                                      (:tag kind)
-                                        Some $ app.schema/RemoteOp :snippet/create-file url $ to-tag kind
-                                      _ None
-                                  _ None
-                                , None
-                              |snippet/remove-one $ if (= 2 len)
-                                match
-                                  .unwrap $ .get items 1
-                                  (:string id)
-                                    Some $ app.schema/RemoteOp :snippet/remove-one id
-                                  _ None
-                                , None
-                              |session/show-all $ Some $ app.schema/RemoteOp :session/show-all
-                              |effect/persist $ Some $ app.schema/ServiceOp :effect/persist
-                              |effect/ping $ Some $ app.schema/ServiceOp :effect/ping
-                              |reel/reset $ Some $ app.schema/ServiceOp :reel/reset
-                              |reel/merge $ Some $ app.schema/ServiceOp :reel/merge
-                              |session/connect $ Some $ app.schema/ConnectionOp :session/connect
-                              |session/disconnect $ Some $ app.schema/ConnectionOp :session/disconnect
-                              name None
+                                      (:some arg1)
+                                        Some $ app.schema/RemoteOp :router/change $ edn->tag-map arg1
+                                    , None
+                                  |snippet/create $ if (= 2 len)
+                                    match (.get items 1)
+                                      (:none) None
+                                      (:some arg1)
+                                        match arg1
+                                          (:string s)
+                                            Some $ app.schema/RemoteOp :snippet/create s
+                                          _ None
+                                    , None
+                                  |snippet/create-file $ if (= 3 len)
+                                    match (.get items 1)
+                                      (:none) None
+                                      (:some arg1)
+                                        match arg1
+                                          (:string url)
+                                            match (.get items 2)
+                                              (:none) None
+                                              (:some arg2)
+                                                match arg2
+                                                  (:tag kind)
+                                                    Some $ app.schema/RemoteOp :snippet/create-file url $ to-tag kind
+                                                  _ None
+                                          _ None
+                                    , None
+                                  |snippet/remove-one $ if (= 2 len)
+                                    match (.get items 1)
+                                      (:none) None
+                                      (:some arg1)
+                                        match arg1
+                                          (:string id)
+                                            Some $ app.schema/RemoteOp :snippet/remove-one id
+                                          _ None
+                                    , None
+                                  |session/show-all $ Some $ app.schema/RemoteOp :session/show-all
+                                  |effect/persist $ Some $ app.schema/ServiceOp :effect/persist
+                                  |effect/ping $ Some $ app.schema/ServiceOp :effect/ping
+                                  |reel/reset $ Some $ app.schema/ServiceOp :reel/reset
+                                  |reel/merge $ Some $ app.schema/ServiceOp :reel/merge
+                                  |session/connect $ Some $ app.schema/ConnectionOp :session/connect
+                                  |session/disconnect $ Some $ app.schema/ConnectionOp :session/disconnect
+                                  name None
                     _ None
           :schema $ quote $ Fn String
             -> $ Option ServerOp
@@ -2084,19 +2119,18 @@
                     , 'Tag
                   (:ok tag) tag
                   (:err _) :unknown
-              merge base-data $ if logged-in?
-                assert-type
-                  {}
-                    :user $ twig-user $ .unwrap-or
-                      get users $ .unwrap user-id
-                      {}
-                    :router $ assoc router :data $ if (= router-name :profile) (twig-members sessions users) ({})
-                    :count $ .len sessions
-                    :color $ rand-hex-color!
-                    :snippets snippets
-                    :show-all? show-all?
-                  Map Tag app.schema/DataValue
-                {}
+              merge base-data $ match user-id
+                (:some uid)
+                  assert-type
+                    {}
+                      :user $ twig-user $ .unwrap-or (get users uid) ({})
+                      :router $ assoc router :data $ if (= router-name :profile) (twig-members sessions users) ({})
+                      :count $ .len sessions
+                      :color $ rand-hex-color!
+                      :snippets snippets
+                      :show-all? show-all?
+                    Map Tag app.schema/DataValue
+                (:none) ({})
           :schema $ quote $ Fn (Map Tag app.schema/DataValue) (Map Tag app.schema/DataValue) Number
             -> $ Map Tag app.schema/DataValue
             :features :io :js-ffi
@@ -3831,8 +3865,8 @@
         '*store $ %{} 'CodeEntry
           :code $ quote $ defref *store (initial-store)
           :schema $ quote $ Ref AppStore
-        'bootstrap-session! $ %{} 'CodeEntry $ :code
-          quote $ defn bootstrap-session! ()
+        'bootstrap-session! $ %{} 'CodeEntry
+          :code $ quote $ defn bootstrap-session! ()
             fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
             load-health!
             fetch-me! $ fn (res)
@@ -3854,8 +3888,9 @@
                         render-app!
                         , &unit
                     (:some u) (on-authenticated! u)
-        'dispatch! $ %{} 'CodeEntry $ :code
-          quote $ defn dispatch! (op)
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'dispatch! $ %{} 'CodeEntry
+          :code $ quote $ defn dispatch! (op)
             fn-type $ Fn WebOp (-> Unit) (:features :io :js-ffi :state)
             match op
               (:submit-auth) (handle-submit-auth!)
@@ -3874,8 +3909,9 @@
                 render-app!
                 , &unit
             , &unit
-        'handle-delete-snippet! $ %{} 'CodeEntry $ :code
-          quote $ defn handle-delete-snippet! (id)
+          :schema $ quote $ Fn WebOp (-> Unit) (:features :io :js-ffi :state)
+        'handle-delete-snippet! $ %{} 'CodeEntry
+          :code $ quote $ defn handle-delete-snippet! (id)
             fn-type $ Fn Number (-> Unit) (:features :io :js-ffi :state)
             delete-snippet! id $ fn (res)
               fn-type $ Fn (Result Unit String) (-> Unit) (:features :io :js-ffi :state)
@@ -3886,8 +3922,9 @@
                     reset! *store $ assoc @*store :notice-msg "|已删除片段"
                     render-app!
                     load-snippets!
-        'handle-logout! $ %{} 'CodeEntry $ :code
-          quote $ defn handle-logout! ()
+          :schema $ quote $ Fn Number (-> Unit) (:features :io :js-ffi :state)
+        'handle-logout! $ %{} 'CodeEntry
+          :code $ quote $ defn handle-logout! ()
             fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
             submit-logout! $ fn (res)
               fn-type $ Fn (Result Unit String) (-> Unit) (:features :io :js-ffi :state)
@@ -3899,8 +3936,9 @@
                       assoc :health $ :health @*store
                     render-app!
                     , &unit
-        'handle-submit-auth! $ %{} 'CodeEntry $ :code
-          quote $ defn handle-submit-auth! ()
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'handle-submit-auth! $ %{} 'CodeEntry
+          :code $ quote $ defn handle-submit-auth! ()
             fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
             let
                 s @*store
@@ -3912,8 +3950,9 @@
                   match res
                     (:err msg) (set-error! msg)
                     (:ok u) (on-authenticated! u)
-        'handle-submit-text! $ %{} 'CodeEntry $ :code
-          quote $ defn handle-submit-text! ()
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'handle-submit-text! $ %{} 'CodeEntry
+          :code $ quote $ defn handle-submit-text! ()
             fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
             let
                 s @*store
@@ -3933,8 +3972,9 @@
                             assoc :snippets $ .prepend (:snippets @*store) saved
                           render-app!
                           , &unit
-        'handle-upload-file! $ %{} 'CodeEntry $ :code
-          quote $ defn handle-upload-file! (file)
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'handle-upload-file! $ %{} 'CodeEntry
+          :code $ quote $ defn handle-upload-file! (file)
             fn-type $ Fn FileHost (-> Unit) (:features :io :js-ffi :state)
             match (:user @*store)
               (:none) &unit
@@ -3976,8 +4016,9 @@
                                             assoc :snippets $ .prepend (:snippets @*store) saved
                                           render-app!
                                           , &unit
-        'load-health! $ %{} 'CodeEntry $ :code
-          quote $ defn load-health! ()
+          :schema $ quote $ Fn FileHost (-> Unit) (:features :io :js-ffi :state)
+        'load-health! $ %{} 'CodeEntry
+          :code $ quote $ defn load-health! ()
             fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
             fetch-health! $ fn (res)
               fn-type $ Fn (Result HealthInfo String) (-> Unit) (:features :io :js-ffi :state)
@@ -3988,8 +4029,9 @@
                     render-app!
                     , &unit
                 (:err _) &unit
-        'load-snippets! $ %{} 'CodeEntry $ :code
-          quote $ defn load-snippets! ()
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'load-snippets! $ %{} 'CodeEntry
+          :code $ quote $ defn load-snippets! ()
             fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
             fetch-snippets! $ fn (res)
               fn-type $ Fn
@@ -4003,8 +4045,9 @@
                     reset! *store $ assoc @*store :snippets items
                     render-app!
                     , &unit
-        'main! $ %{} 'CodeEntry $ :code
-          quote $ defn main! ()
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'main! $ %{} 'CodeEntry
+          :code $ quote $ defn main! ()
             fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
             if (not @*paste-bound?)
               do (reset! *paste-bound? true)
@@ -4013,12 +4056,16 @@
                   handle-upload-file! f
             render-app!
             bootstrap-session!
-        'mount-target $ %{} 'CodeEntry $ :code
-          quote $ defn mount-target ()
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'mount-target $ %{} 'CodeEntry
+          :code $ quote $ defn mount-target ()
             fn-type $ Fn (-> DomElement) (:features :js-ffi)
-            .unwrap $ query-selector |#app
-        'on-authenticated! $ %{} 'CodeEntry $ :code
-          quote $ defn on-authenticated! (user)
+            match (query-selector |#app)
+              (:some el) el
+              (:none) (raise "|Mount target #app not found")
+          :schema $ quote $ Fn (-> DomElement) (:features :js-ffi)
+        'on-authenticated! $ %{} 'CodeEntry
+          :code $ quote $ defn on-authenticated! (user)
             fn-type $ Fn AuthUser (-> Unit) (:features :io :js-ffi :state)
             reset! *store $ -> @*store
               assoc :user $ Some user
@@ -4030,24 +4077,28 @@
             render-app!
             load-snippets!
             , &unit
-        'reload! $ %{} 'CodeEntry $ :code
-          quote $ defn reload! ()
+          :schema $ quote $ Fn AuthUser (-> Unit) (:features :io :js-ffi :state)
+        'reload! $ %{} 'CodeEntry
+          :code $ quote $ defn reload! ()
             fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
             clear-cache!
             render-app!
-        'render-app! $ %{} 'CodeEntry $ :code
-          quote $ defn render-app! ()
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'render-app! $ %{} 'CodeEntry
+          :code $ quote $ defn render-app! ()
             fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
             render-with! (mount-target)
               fn () $ comp-app @*store
               , dispatch!
             , &unit
-        'set-error! $ %{} 'CodeEntry $ :code
-          quote $ defn set-error! (msg)
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'set-error! $ %{} 'CodeEntry
+          :code $ quote $ defn set-error! (msg)
             fn-type $ Fn String (-> Unit) (:features :io :js-ffi :state)
             reset! *store $ -> @*store (assoc :error-msg msg) (assoc :submitting false) (assoc :uploading false) (assoc :upload-status |)
             render-app!
             , &unit
+          :schema $ quote $ Fn String (-> Unit) (:features :io :js-ffi :state)
       :ns $ %{} 'NsEntry $ :code
         quote $ ns app.wasi.web $ :require
           app.wasi.domain :refer $ AuthUser HealthInfo PresignInfo SnippetRecord
