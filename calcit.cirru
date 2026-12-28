@@ -4372,14 +4372,13 @@
             :user $ Option AuthUser
             :health $ Option HealthInfo
             :snippets $ List SnippetRecord
-            :search-query String
-            :search-open Bool
             :filter-kind FilterKind
             :auth-username String
             :auth-password String
             :auth-invite String
             :auth-nickname String
             :draft-text String
+            :states StateValue
           :schema $ quote StructDef
         'AuthMode $ %{} 'CodeEntry
           :code $ quote $ defenum AuthMode (:login) (:register)
@@ -4391,7 +4390,8 @@
           :code $ quote $ defenum TabKind (:board) (:account)
           :schema $ quote EnumDef
         'WebOp $ %{} 'CodeEntry
-          :code $ quote $ defenum WebOp (:set-tab TabKind) (:set-auth-mode AuthMode) (:set-auth-username String) (:set-auth-password String) (:set-auth-invite String) (:set-auth-nickname String) (:submit-auth) (:logout) (:set-draft-text String) (:submit-text-snippet) (:upload-file FileHost) (:copy-text String) (:delete-snippet Number) (:set-search-query String) (:toggle-search) (:set-filter-kind FilterKind) (:refresh-snippets) (:clear-messages)
+          :code $ quote $ defenum WebOp (:set-tab TabKind) (:set-auth-mode AuthMode) (:set-auth-username String) (:set-auth-password String) (:set-auth-invite String) (:set-auth-nickname String) (:submit-auth) (:logout) (:set-draft-text String) (:submit-text-snippet) (:upload-file FileHost) (:copy-text String) (:delete-snippet Number) (:set-filter-kind FilterKind) (:refresh-snippets) (:clear-messages)
+            :states (List CoordKey) StateValue
           :schema $ quote EnumDef
         'apply-draft-op $ %{} 'CodeEntry $ :code
           quote $ defn apply-draft-op (store op)
@@ -4406,23 +4406,27 @@
               (:set-auth-invite v) (assoc store :auth-invite v)
               (:set-auth-nickname v) (assoc store :auth-nickname v)
               (:set-draft-text v) (assoc store :draft-text v)
-              (:set-search-query v) (assoc store :search-query v)
-              (:toggle-search)
-                if (:search-open store)
-                  -> store (assoc :search-open false) (assoc :search-query |)
-                  assoc store :search-open true
               (:set-filter-kind fk) (assoc store :filter-kind fk)
+              (:states cursor next-state)
+                assoc store :states $ update-state-tree (:states store) cursor next-state
               (:clear-messages)
                 -> store (assoc :error-msg |) (assoc :notice-msg |)
               _ store
         'initial-store $ %{} 'CodeEntry $ :code
           quote $ defn initial-store ()
             fn-type $ Fn $ -> AppStore
-            AppStore :tab (TabKind :board) :auth-mode (AuthMode :login) :checking-auth true :submitting false :uploading false :upload-status | :error-msg | :notice-msg | :user None :health None :snippets ([]) :search-query | :search-open false :filter-kind (FilterKind :all) :auth-username | :auth-password | :auth-invite | :auth-nickname | :draft-text |
+            AppStore :tab (TabKind :board) :auth-mode (AuthMode :login) :checking-auth true :submitting false :uploading false :upload-status | :error-msg | :notice-msg | :user None :health None :snippets ([]) :filter-kind (FilterKind :all) :auth-username | :auth-password | :auth-invite | :auth-nickname | :draft-text | :states $ state-value $ {}
+        'make-states-op $ %{} 'CodeEntry
+          :code $ quote $ defn make-states-op (cursor next-state)
+            fn-type $ Fn (List CoordKey) StateValue $ -> WebOp
+            WebOp :states cursor next-state
+          :schema $ quote $ Fn (List CoordKey) StateValue (-> WebOp)
       :ns $ %{} 'NsEntry $ :code
         quote $ ns app.wasi.web-types $ :require
           app.wasi.domain :refer $ AuthUser HealthInfo SnippetRecord
           js-ffi.browser :refer $ FileHost
+          respo.cursor :refer $ update-state-tree
+          respo.schema :refer $ CoordKey StateValue state-value
     'app.wasi.web-ui $ %{} 'FileEntry
       :defs $ {}
         'build-snippet-cards-loop $ %{} 'CodeEntry $ :code
@@ -4481,25 +4485,28 @@
                     :on-click $ on-op $ WebOp :logout
         'comp-app $ %{} 'CodeEntry
           :code $ quote $ defcomp comp-app (store)
-            div
-              {} $ :class-name |app-root
-              comp-topbar store
+            let
+                states $ bind-states-op (:states store) make-states-op
               div
-                {} $ :class-name |app-shell
-                comp-banners store
-                if (:checking-auth store)
-                  div
-                    {} $ :class-name |card
-                    div $ {} (:class-name |empty-state) (:inner-text "|正在检查登录状态...")
-                  match (:user store)
-                    (:none) (comp-auth-panel store)
-                    (:some _)
-                      div ({})
-                        match (:tab store)
-                          (:board) (comp-board-tab store)
-                          (:account) (comp-account-tab store)
-                        comp-mobile-tabbar store
-          :schema $ quote $ Fn AppStore (-> Component) (:features :js-ffi)
+                {} $ :class-name |app-root
+                comp-topbar store
+                div
+                  {} $ :class-name |app-shell
+                  comp-banners store
+                  if (:checking-auth store)
+                    div
+                      {} $ :class-name |card
+                      div $ {} (:class-name |empty-state) (:inner-text "|正在检查登录状态...")
+                    match (:user store)
+                      (:none) (comp-auth-panel store)
+                      (:some _)
+                        div ({})
+                          match (:tab store)
+                            (:board)
+                              comp-board-tab (>> states :board) store
+                            (:account) (comp-account-tab store)
+                          comp-mobile-tabbar store
+          :schema $ quote $ Fn AppStore (-> Component) (:features :js-ffi :state)
         'comp-auth-panel $ %{} 'CodeEntry $ :code
           quote $ defn comp-auth-panel (store)
             fn-type $ Fn AppStore $ -> Element
@@ -4595,14 +4602,17 @@
                       .empty? $ :upload-status store
                       , "|正在上传到腾讯云 COS..." $ :upload-status store
         'comp-board-tab $ %{} 'CodeEntry $ :code
-          quote $ defn comp-board-tab (store)
-            fn-type $ Fn AppStore $ -> Element
+          quote $ defn comp-board-tab (states store)
+            fn-type $ Fn States AppStore $ -> Element
             let
                 all-items $ :snippets store
-                filtered $ filter-snippets-loop all-items 0 (.len all-items) (:filter-kind store) (:search-query store) ([])
+                search-open $ use-toggle (>> states :search-open) false
+                search-query $ use-text-state (>> states :search-query) |
+                q $ .get search-query
+                filtered $ filter-snippets-loop all-items 0 (.len all-items) (:filter-kind store) q $ []
                 fk $ :filter-kind store
-                search-visible? $ or (:search-open store)
-                  not $ .empty? $ :search-query store
+                search-visible? $ or (.on? search-open)
+                  not $ .empty? q
               div
                 {} $ :class-name |split-desktop
                 div
@@ -4661,13 +4671,24 @@
                       button $ {}
                         :class-name $ if search-visible? "|action-link action-link-active" |action-link
                         :inner-text "|搜索"
-                        :on-click $ on-op $ WebOp :toggle-search
+                        :on-click $ fn (_e d!)
+                          fn-type $ Fn RespoEvent
+                            Fn WebOp (-> Unit) (:features :io :state)
+                            -> Unit
+                            :features :io :state
+                          if (.on? search-open)
+                            do (.turn-off! search-open d!) (.reset! search-query d!)
+                            .turn-on! search-open d!
                       button $ {} (:class-name |action-link) (:inner-text "|刷新")
                         :on-click $ on-op $ WebOp :refresh-snippets
                   if search-visible?
-                    input $ {} (:class-name "|input search-input") (:type |search) (:placeholder "|筛选文本或文件名...")
-                      :value $ :search-query store
-                      :on-input $ on-input-op $ fn (v) (WebOp :set-search-query v)
+                    input $ {} (:class-name "|input search-input") (:type |search) (:placeholder "|筛选文本或文件名...") (:value q)
+                      :on-input $ fn (e d!)
+                        fn-type $ Fn RespoEvent
+                          Fn WebOp (-> Unit) (:features :io :state)
+                          -> Unit
+                          :features :io :js-ffi :state
+                        .set! search-query (read-event-value e) d!
                     span $ {}
                   if (.empty? filtered)
                     div $ {} (:class-name |empty-state) (:inner-text "|暂无记录，在左侧输入或直接 Ctrl+V / ⌘V 粘贴")
@@ -4987,6 +5008,7 @@
         quote $ ns app.wasi.web-ui $ :require
           app.wasi.domain :refer $ AuthUser HealthInfo SnippetRecord
           app.wasi.web-api :refer $ extract-first-input-file scan-qr-login! show-qr-login!
-          app.wasi.web-types :refer $ AppStore AuthMode FilterKind TabKind WebOp
-          respo.core :refer $ <> a button create-element defcomp div h1 h2 img input keyed-> keyed-element p pre span textarea
-          respo.schema :refer $ ChildPair Component Element RespoEvent
+          app.wasi.web-types :refer $ AppStore AuthMode FilterKind TabKind WebOp make-states-op
+          respo.core :refer $ <> >> a button create-element defcomp div h1 h2 img input keyed-> keyed-element p pre span textarea
+          respo.hooks :refer $ bind-states-op use-text-state use-toggle
+          respo.schema :refer $ ChildPair Component Element RespoEvent States
