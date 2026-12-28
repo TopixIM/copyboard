@@ -61,9 +61,9 @@
       :reference |0.8.0
       :repository |Respo/respo-value.calcit
       :dependencies $ {} $ |Respo/respo.calcit |0.21.0
-    |Respo/respo.calcit $ {} (:commit |96efa7a3772e918252944036852c94173340eb0d)
+    |Respo/respo.calcit $ {} (:commit |ff99569f75200ab1ff8450e06a6d220c75a3b417)
       :ref-kind :tag
-      :reference |0.21.0
+      :reference |0.21.1
       :repository |Respo/respo.calcit
       :dependencies $ {} $ |calcit-lang/js-ffi |0.2.55
     |calcit-lang/calcit-http $ {} (:commit |a318a766eca67e79363f0115d6a726af71ced1ff)
@@ -96,9 +96,9 @@
       :reference |0.5.2
       :repository |calcit-lang/recollect
       :dependencies $ {}
-    |calcit-lang/unionid.calcit $ {} (:commit |312cc8e72762d083a736723efd5de7a7172ecd3c)
+    |calcit-lang/unionid.calcit $ {} (:commit |3e848b84df723f133160f1057ade2bfce258c9ea)
       :ref-kind :tag
-      :reference |0.4.0
+      :reference |0.5.0
       :repository |calcit-lang/unionid.calcit
       :dependencies $ {}
     |mvc-works/ws-edn.calcit $ {} (:commit |801c4e6ad1882ad618244c70798854a15d2f2951)
