@@ -290,8 +290,9 @@
                         {}
                         fn (info d!)
                           fn-type $ Fn (Map Tag respo-message.schema/MessageField)
-                            Fn app.schema/UiOp $ -> Unit
+                            Fn app.schema/UiOp (-> Unit) (:features :io :state)
                             -> Unit
+                            :features :io :state
                           match (get info :id)
                             (:some raw-id)
                               d! $ app.schema/RemoteOp :session/remove-message $ decode-map-as raw-id String
@@ -325,7 +326,7 @@
           :code $ quote $ defcomp comp-status-color (color)
             div $ {} (:class-name style-status-buble)
               :style $ {} $ :background-color color
-          :schema $ quote $ Fn String (-> respo.schema/Component)
+          :schema $ quote $ Fn String (-> respo.schema/Component) (:features :io :state)
         'style-body $ %{} 'CodeEntry
           :code $ quote $ def style-body
             {} $ :padding "|8px 16px"
@@ -393,7 +394,7 @@
                     {} $ :style $ {} (:position :absolute) (:top 8) (:left 8) (:background-color :black) (:color :white) (:padding "|0 8px") (:font-size 12)
                     <> |Copied
                   , None
-          :schema $ quote $ Fn respo.schema/States String respo.schema/Element (-> respo.schema/Component) (:features :js-ffi)
+          :schema $ quote $ Fn respo.schema/States String respo.schema/Element (-> respo.schema/Component) (:features :io :js-ffi :state)
       :ns $ %{} 'NsEntry $ :code
         quote $ ns app.comp.copied $ :require
           hsl.core :refer $ hsl
@@ -907,7 +908,7 @@
                         .unwrap-or (get state :username) |
                         .unwrap-or (get state :password) |
                         , false
-          :schema $ quote $ Fn respo.schema/States (-> respo.schema/Component)
+          :schema $ quote $ Fn respo.schema/States (-> respo.schema/Component) (:features :io :state)
         'initial-state $ %{} 'CodeEntry
           :code $ quote $ def initial-state
             {} (:username |) (:password |)
@@ -980,7 +981,7 @@
                 <> $ if logged-in? |Me |Guest
                 respo.comp.space/space-x 8
                 <> $ str count-members
-          :schema $ quote $ Fn respo.schema/States (Map Tag app.schema/DataValue) Bool Number Bool (-> respo.schema/Component)
+          :schema $ quote $ Fn respo.schema/States (Map Tag app.schema/DataValue) Bool Number Bool (-> respo.schema/Component) (:features :io :state)
         'style-nav $ %{} 'CodeEntry
           :code $ quote $ defstyle style-nav
             {} $ |& $ {} (:justify-content :space-between) (:padding "|0px 16px") (:font-size 16) (:font-family ui/font-fancy)
@@ -1044,7 +1045,7 @@
                       storage-remove! $ decode-map-as (:storage-key config/site) 'String
                       , &unit
                   <> "|Log out"
-          :schema $ quote $ Fn (Map Tag app.schema/DataValue) (Map Number String) (-> respo.schema/Component) (:features :js-ffi)
+          :schema $ quote $ Fn (Map Tag app.schema/DataValue) (Map Number String) (-> respo.schema/Component) (:features :io :js-ffi :state)
       :ns $ %{} 'NsEntry $ :code
         quote $ ns app.comp.profile $ :require
           respo-ui.core :refer $ hsl
@@ -1162,7 +1163,7 @@
                       .round $ * 100 up
                       , |%
                   span $ {}
-          :schema $ quote $ Fn respo.schema/States (Map Tag schema/DataValue) (-> respo.schema/Component) (:features :js-ffi)
+          :schema $ quote $ Fn respo.schema/States (Map Tag schema/DataValue) (-> respo.schema/Component) (:features :io :js-ffi :state)
         'decorate-name $ %{} 'CodeEntry
           :doc "|`paste` event uses default name `image.png` as the file name, need to overwrite that.\n\nalso spaces in filekey causes problems of inline CSS, need to replace that."
           :code $ quote $ defn decorate-name (img-name)
@@ -4540,7 +4541,7 @@
                               comp-board-tab (>> states :board) store
                             (:account) (comp-account-tab store)
                           comp-mobile-tabbar store
-          :schema $ quote $ Fn AppStore (-> Component) (:features :js-ffi :state)
+          :schema $ quote $ Fn AppStore (-> Component) (:features :io :js-ffi :state)
         'comp-auth-panel $ %{} 'CodeEntry $ :code
           quote $ defn comp-auth-panel (store)
             fn-type $ Fn AppStore $ -> Element
